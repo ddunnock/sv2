@@ -5,6 +5,7 @@
 use sv2_syntax::{SyntaxElement, SyntaxKind, SyntaxNode, SyntaxToken};
 
 use crate::ast_node::AstNode;
+use crate::conjugated_port_definition_member::ConjugatedPortDefinitionMember;
 use crate::definition::Definition;
 use crate::definition_prefix::DefinitionPrefix;
 
@@ -20,8 +21,7 @@ use crate::definition_prefix::DefinitionPrefix;
 /// the same four elements as [`AttributeDefinition`](crate::AttributeDefinition), a
 /// [`DefinitionPrefix`] because a port is not an occurrence, and then builds a
 /// `ConjugatedPortDefinitionMember`, three nested nodes and no token, for the conjugate
-/// every port definition implicitly declares (`port def P;` gives you `~P`). 120 in the
-/// corpus, all under `PackageMember`.
+/// every port definition implicitly declares (`port def P;` gives you `~P`).
 ///
 /// **Both keywords are always there.** `at_port_definition` begins a port definition only
 /// on `port` followed by `def`, so `port A def B;` is a `PortUsage` and builds no port
@@ -29,10 +29,8 @@ use crate::definition_prefix::DefinitionPrefix;
 /// `def` is therefore a missing node, never a node missing its keyword, and the keyword
 /// accessors answer `None` on no tree this parser builds.
 ///
-/// The prefix and the definition have views, so both are returned typed. The keywords are
-/// this node's own tokens. The conjugate member has no view yet, and no accessor here: it
-/// gets one with its view, rather than a raw node now that every caller would have to
-/// unlearn. The sweep asserts it is there, last, on every port definition.
+/// The prefix, the definition and the conjugate member have views, so all three are
+/// returned typed. The keywords are this node's own tokens.
 // node: PortDefinition
 pub struct PortDefinition(SyntaxNode);
 
@@ -84,6 +82,23 @@ impl PortDefinition {
     /// the conjugate member comes after it.
     pub fn definition(&self) -> Option<Definition> {
         self.0.children().find_map(Definition::cast)
+    }
+
+    /// The `ConjugatedPortDefinitionMember`: the membership owning the conjugate this port
+    /// definition implicitly declares. Always there, last, and zero width: the parser
+    /// builds it after the `Definition` whatever was written, and it holds no token.
+    ///
+    /// Read from the direct children, and this matters. Taking the last is equivalent,
+    /// because the sweep asserts the node holds one. Searching descendants is **not**: a
+    /// port definition nested in the body owns a conjugate member of its own, and the
+    /// body comes before this node's member in preorder, so a search below the node would
+    /// answer the nested one's. No tree in the repository nests a port definition in
+    /// another's body (pinned by `tests/corpus_counts.rs`), so the sweep cannot see this,
+    /// and `tests/positive.rs` writes one by hand.
+    pub fn conjugated_port_definition_member(&self) -> Option<ConjugatedPortDefinitionMember> {
+        self.0
+            .children()
+            .find_map(ConjugatedPortDefinitionMember::cast)
     }
 
     /// The first of this node's own tokens of `kind`.

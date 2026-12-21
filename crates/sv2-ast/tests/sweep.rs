@@ -9,12 +9,12 @@ mod simple_definitions;
 mod trees;
 
 use sv2_ast::{
-    AliasMember, AstNode, ConjugatedPortDefinition, Definition, DefinitionPrefix, Dependency,
-    ElementFilterMember, EnumerationDefinition, ExtendedDefinition, Import, ImportDeclaration,
-    LibraryPackage, MemberPrefix, MembershipImport, MetadataDefinition, NamespaceFeatureMember,
-    NamespaceImport, NonFeatureMember, OccurrenceDefinitionPrefix, OwnedAnnotation, Package,
-    PackageMember, QualifiedName, RelationshipBody, RootNamespace, UseCaseDefinition,
-    VisibilityIndicator,
+    AliasMember, AstNode, ConjugatedPortDefinition, ConjugatedPortDefinitionMember, Definition,
+    DefinitionPrefix, Dependency, ElementFilterMember, EnumerationDefinition, ExtendedDefinition,
+    Import, ImportDeclaration, LibraryPackage, MemberPrefix, MembershipImport, MetadataDefinition,
+    NamespaceFeatureMember, NamespaceImport, NonFeatureMember, OccurrenceDefinitionPrefix,
+    OwnedAnnotation, Package, PackageMember, QualifiedName, RelationshipBody, RootNamespace,
+    UseCaseDefinition, VisibilityIndicator,
 };
 use sv2_syntax::{SyntaxElement, SyntaxKind, SyntaxNode, SyntaxToken};
 
@@ -2463,6 +2463,64 @@ fn assert_conjugated_port_definition_accessor(node: &SyntaxNode) {
     );
 }
 
+/// What `ConjugatedPortDefinitionMember` must satisfy at every node, whatever the tree.
+///
+/// Besides the cast contract and the differential, the member's shape:
+/// `ConjugatedPortDefinitionMember : OwningMembership = ownedRelatedElement +=
+/// ConjugatedPortDefinition` (`SysML` 8.2.2.12), so its elements are exactly one
+/// `ConjugatedPortDefinition` and no token. That makes `conjugated_port_definition()`
+/// taking the last, or the first child whatever its kind, an equivalent mutation. And its
+/// place: `port_definition` (`crates/sv2-syntax/src/parser/connection.rs`) builds it last
+/// and is its only builder, so it is a `PortDefinition`'s last child, which is what lets
+/// the view's docs say its owner is its parent.
+fn assert_conjugated_port_definition_member_accessor(node: &SyntaxNode) {
+    let view = ConjugatedPortDefinitionMember::cast(node.clone());
+    assert_eq!(
+        view.is_some(),
+        node.kind() == SyntaxKind::ConjugatedPortDefinitionMember,
+        "ConjugatedPortDefinitionMember::cast disagreed with node.kind() at {:?} {:?}",
+        node.kind(),
+        node.text_range()
+    );
+    let Some(view) = view else {
+        return;
+    };
+    assert_eq!(
+        view.syntax(),
+        node,
+        "ConjugatedPortDefinitionMember::syntax did not return the node it was cast from, \
+         at {:?}",
+        node.text_range()
+    );
+    assert_eq!(
+        node.children_with_tokens()
+            .map(|element| element.kind())
+            .collect::<Vec<_>>(),
+        [SyntaxKind::ConjugatedPortDefinition],
+        "a ConjugatedPortDefinitionMember holds other than exactly one \
+         ConjugatedPortDefinition, at {:?}",
+        node.text_range()
+    );
+    assert_eq!(
+        view.conjugated_port_definition()
+            .map(|conjugate| conjugate.syntax().clone()),
+        node.first_child(),
+        "ConjugatedPortDefinitionMember::conjugated_port_definition disagrees with the \
+         member's one child, at {:?}",
+        node.text_range()
+    );
+    let parent = node.parent();
+    assert_eq!(
+        (
+            parent.as_ref().map(SyntaxNode::kind),
+            parent.and_then(|port| port.last_child()).as_ref(),
+        ),
+        (Some(SyntaxKind::PortDefinition), Some(node)),
+        "a ConjugatedPortDefinitionMember that is not a port definition's last child, at {:?}",
+        node.text_range()
+    );
+}
+
 /// What `ViewpointDefinition` must satisfy at every node, whatever the tree.
 fn assert_viewpoint_definition_accessor(node: &SyntaxNode) {
     assert_simple_definition(node, &simple_definitions::VIEWPOINT);
@@ -3306,16 +3364,16 @@ fn assert_simple_definition(node: &SyntaxNode, production: &simple_definitions::
         node.text_range()
     );
 
-    // (b) the shape, and (c) the differential against it. The view may stop short of a
-    // tail kind it has no accessor for yet, so the shape's tail is cut to the read's.
+    // (b) the shape, and (c) the differential against it: every tail kind, each through
+    // the accessor the view has for it.
     let expected = simple_definition_shape(node, production).map_or(
-        (None, None, None, vec![None; read.tail.len()]),
+        (None, None, None, vec![None; production.tail.len()]),
         |(prefix, keyword, def_keyword, tail)| {
             (
                 Some(prefix),
                 Some(keyword),
                 Some(def_keyword),
-                tail.into_iter().take(read.tail.len()).map(Some).collect(),
+                tail.into_iter().map(Some).collect(),
             )
         },
     );
@@ -3635,6 +3693,7 @@ fn sweep(paths: Vec<std::path::PathBuf>) -> usize {
             assert_extended_definition_accessor(&node);
             assert_interface_definition_accessor(&node);
             assert_conjugated_port_definition_accessor(&node);
+            assert_conjugated_port_definition_member_accessor(&node);
             visited += 1;
         }
     }

@@ -6,12 +6,12 @@ mod simple_definitions;
 mod trees;
 
 use sv2_ast::{
-    AliasMember, AstNode, AttributeDefinition, ConjugatedPortDefinition, Definition,
-    DefinitionPrefix, Dependency, ElementFilterMember, EnumerationDefinition, ExtendedDefinition,
-    Import, LibraryPackage, MemberPrefix, MembershipImport, MetadataDefinition,
-    NamespaceFeatureMember, NamespaceImport, NonFeatureMember, OccurrenceDefinitionPrefix,
-    OwnedAnnotation, Package, PackageMember, PortDefinition, QualifiedName, RelationshipBody,
-    RootNamespace, UseCaseDefinition,
+    AliasMember, AstNode, AttributeDefinition, ConjugatedPortDefinition,
+    ConjugatedPortDefinitionMember, Definition, DefinitionPrefix, Dependency, ElementFilterMember,
+    EnumerationDefinition, ExtendedDefinition, Import, LibraryPackage, MemberPrefix,
+    MembershipImport, MetadataDefinition, NamespaceFeatureMember, NamespaceImport,
+    NonFeatureMember, OccurrenceDefinitionPrefix, OwnedAnnotation, Package, PackageMember,
+    PortDefinition, QualifiedName, RelationshipBody, RootNamespace, UseCaseDefinition,
 };
 use sv2_syntax::{Language, SyntaxKind, SyntaxNode};
 
@@ -2808,6 +2808,110 @@ fn an_unclosed_port_body_leaves_two_conjugates_at_one_offset_each_its_own() {
         [Some("B".to_owned()), Some("A".to_owned())],
         "each conjugate's nearest port definition is its own"
     );
+}
+
+/// What a port definition declares, through its `Definition`.
+fn port_declared(port: &PortDefinition) -> Option<String> {
+    port.definition()
+        .and_then(|definition| definition.declaration())
+        .map(|declaration| declaration.text().to_string())
+}
+
+/// Part 3 of the `def-written-twice` member case: the Error that recovery leaves after
+/// `broken` holds `def A;` and no conjugate member, and `b` is whole and owns its own.
+#[expect(
+    clippy::expect_used,
+    reason = "test support only; a missing node is the failure being reported"
+)]
+fn assert_conjugate_member_neighbours(broken: &PortDefinition, b: Option<&PortDefinition>) {
+    let error = broken
+        .syntax()
+        .parent()
+        .and_then(|member| member.next_sibling())
+        .expect("recovery leaves an Error after the broken member");
+    assert_eq!(error.kind(), SyntaxKind::Error);
+    assert_eq!(error.text().to_string(), "def A;");
+    assert_eq!(
+        error
+            .descendants()
+            .filter_map(ConjugatedPortDefinitionMember::cast)
+            .count(),
+        0,
+        "no conjugate is invented for A"
+    );
+    let b = b.expect("B's port definition is whole");
+    assert_eq!(port_declared(b), Some("B".to_owned()));
+    assert_eq!(
+        b.conjugated_port_definition_member()
+            .map(|member| member.syntax().clone()),
+        b.syntax().last_child(),
+        "B's member is B's last child"
+    );
+}
+
+const CONJUGATE_MEMBER_DEF_WRITTEN_TWICE: &str =
+    include_str!("malformed/conjugated-port-definition-member/def-written-twice.sysml");
+
+/// `conjugated-port-definition-member/def-written-twice.sysml`: `port def def A;`, then
+/// `port def B;`. The fixture's header states the recovery and cites the parser for it.
+///
+/// A member has no text, so this case cannot make one absent. It pins that a port
+/// definition broken around it still owns one, and that the name recovery leaves behind
+/// is given none.
+#[test]
+fn a_port_definition_naming_nothing_still_owns_its_conjugate_member() {
+    let parse = trees::parsed(CONJUGATE_MEMBER_DEF_WRITTEN_TWICE, Language::SysMl);
+    let root = parse.syntax();
+    let ports: Vec<PortDefinition> = root
+        .descendants()
+        .filter_map(PortDefinition::cast)
+        .collect();
+
+    // 1. a tree, holding two members.
+    assert_eq!(
+        root.descendants()
+            .filter_map(ConjugatedPortDefinitionMember::cast)
+            .count(),
+        2,
+        "the broken port definition's and B's"
+    );
+
+    // 2. the port definition that names nothing still owns its member, last, with its
+    // conjugate inside; what is absent is the name, reported once on the second `def`.
+    let broken = ports.first().expect("the first port definition survives");
+    assert_eq!(
+        port_declared(broken),
+        Some(String::new()),
+        "it declares nothing"
+    );
+    let member = broken
+        .conjugated_port_definition_member()
+        .expect("a port definition always owns its conjugate member");
+    assert_eq!(
+        broken.syntax().last_child().as_ref(),
+        Some(member.syntax()),
+        "the member is the port definition's last child"
+    );
+    assert!(
+        member.conjugated_port_definition().is_some(),
+        "the member owns its conjugate"
+    );
+    let second_def = CONJUGATE_MEMBER_DEF_WRITTEN_TWICE
+        .find("\tport def def A;")
+        .map(|at| at + "\tport def ".len());
+    assert_eq!(
+        parse
+            .errors()
+            .iter()
+            .map(|error| usize::from(error.range().start()))
+            .collect::<Vec<_>>(),
+        second_def.into_iter().collect::<Vec<_>>(),
+        "one diagnostic, on the second `def`: {:?}",
+        parse.errors()
+    );
+
+    // 3. the neighbours: the Error holding A owns no member, and B answers its own.
+    assert_conjugate_member_neighbours(broken, ports.get(1));
 }
 
 const INDIVIDUAL_BEFORE_ATTRIBUTE: &str =
