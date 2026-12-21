@@ -190,6 +190,18 @@ fn measure_all_trees(counts: &mut Counts) {
                     bump(counts, relationship_body_shape(&node));
                 }
                 SyntaxKind::VisibilityIndicator => measure_visibility(counts, &node),
+                // port_definition.rs, `conjugated_port_definition_member()`: "No tree in the
+                // repository nests a port definition in another's body, so
+                // `tests/positive.rs` writes one by hand" -- which is why reading
+                // descendants survives the sweep.
+                SyntaxKind::PortDefinition
+                    if node
+                        .ancestors()
+                        .skip(1)
+                        .any(|above| above.kind() == SyntaxKind::PortDefinition) =>
+                {
+                    bump(counts, "port_definition: nested in a port definition");
+                }
                 _ => {}
             }
         }
@@ -282,6 +294,7 @@ fn the_corpus_counts_the_doc_comments_argue_from_still_hold() {
         ("visibility_indicator: under a MemberPrefix", 77),
         ("visibility_indicator: under anything else", 0),
         ("visibility_indicator: empty", 0),
+        ("port_definition: nested in a port definition", 0),
         ("root_namespace: an Error member in a rejection file", 64),
     ]
     .into_iter()

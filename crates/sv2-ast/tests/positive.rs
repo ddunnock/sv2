@@ -2574,6 +2574,82 @@ fn every_port_definition_has_one_conjugate_and_a_tilde_declares_none() {
     );
 }
 
+/// For every `PortDefinition` under `root`: what it declares, whether its conjugate member
+/// is its own last child, and whether that member owns a conjugated port definition.
+fn conjugate_members_in(root: &SyntaxNode) -> Vec<(Option<String>, bool, bool)> {
+    root.descendants()
+        .filter_map(sv2_ast::PortDefinition::cast)
+        .map(|port| {
+            let member = port.conjugated_port_definition_member();
+            (
+                port.definition()
+                    .and_then(|definition| definition.declaration())
+                    .map(|declaration| declaration.text().to_string()),
+                member.as_ref().map(|member| member.syntax().clone()) == port.syntax().last_child(),
+                member.is_some_and(|member| member.conjugated_port_definition().is_some()),
+            )
+        })
+        .collect()
+}
+
+/// `AHFCoreLib.sysml`, read for each port definition's conjugate member:
+///
+/// ```text
+///   line  7:  #service port def ServiceDiscovery { ... }
+///   line 12:  #service port def ServiceDiscoveryDD :> ServiceDiscovery{ ... }
+///   line 15:  #service port def Authorisation { attribute publickey:String; ... }
+///   line 19:  #service port def AuthorisationDD :> Authorisation{ ... }
+/// ```
+///
+/// `PortDefinition = DefinitionPrefix 'port' 'def' Definition ownedRelationship +=
+/// ConjugatedPortDefinitionMember`, and `ConjugatedPortDefinitionMember : OwningMembership
+/// = ownedRelatedElement += ConjugatedPortDefinition` (`SysML` 8.2.2.12): each port
+/// definition owns its member last, after its `Definition`, and the member owns the
+/// conjugate. Chosen for four port definitions in a row, each with a body, so a member
+/// answered from the wrong port definition would be read against a neighbour's.
+#[test]
+fn each_port_definition_of_ahf_core_lib_owns_its_conjugate_member_last() {
+    let owns = |declaration: &str| (Some(declaration.to_owned()), true, true);
+    assert_eq!(
+        conjugate_members_in(&tree_of(AHF_CORE_LIB)),
+        [
+            owns("ServiceDiscovery"),
+            owns("ServiceDiscoveryDD :> ServiceDiscovery"),
+            owns("Authorisation"),
+            owns("AuthorisationDD :> Authorisation"),
+        ],
+        "lines 7, 12, 15 and 19, in source order"
+    );
+}
+
+/// A port definition nested in another's body, hand-written because no tree in the
+/// repository has one (pinned by `tests/corpus_counts.rs`):
+///
+/// ```text
+/// package P { port def A { port def B; } }
+/// ```
+///
+/// A `DefinitionBody` admits a `DefinitionMember` (`SysML` 8.2.2.6.1), so B is A's member,
+/// and each port definition owns its own conjugate member (8.2.2.12). B's comes first in
+/// preorder, inside A's body, and A's comes after A's body. So an accessor that searched
+/// below A rather than among A's children would answer B's member for A; this case says
+/// A answers its own, its last child.
+#[test]
+fn a_port_definition_nested_in_another_does_not_lend_it_its_conjugate_member() {
+    let root = trees::tree(
+        "package P { port def A { port def B; } }",
+        sv2_syntax::Language::SysMl,
+    );
+    assert_eq!(
+        conjugate_members_in(&root),
+        [
+            (Some("A".to_owned()), true, true),
+            (Some("B".to_owned()), true, true),
+        ],
+        "A's own member, and B's own"
+    );
+}
+
 /// An individual definition's basic prefix, `individual`, `#` keywords and `def` as
 /// written, what its definition declares, and whether it owns its empty multiplicity.
 type IndividualDefinitionRead = (

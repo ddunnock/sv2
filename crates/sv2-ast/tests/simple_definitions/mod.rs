@@ -77,8 +77,8 @@ pub(crate) struct Read {
     /// `def_keyword()`.
     pub(crate) def_keyword: Option<SyntaxToken>,
     /// What the view's accessors answer for the [`Production::tail`] kinds, in order, as
-    /// the nodes they wrap: `definition()`, or `declaration()` and `body()`. It stops short
-    /// of a tail kind with no accessor yet, a port's conjugate member.
+    /// the nodes they wrap: `definition()`, or `declaration()` and `body()`, and for a port
+    /// `conjugated_port_definition_member()` after its `definition()`.
     pub(crate) tail: Vec<Option<SyntaxNode>>,
     /// The declaration, through `definition()` where the production has one.
     pub(crate) declaration: Option<SyntaxNode>,
@@ -476,13 +476,18 @@ fn read_rendering(node: &SyntaxNode) -> Option<Read> {
 
 fn read_port(node: &SyntaxNode) -> Option<Read> {
     PortDefinition::cast(node.clone()).map(|view| {
-        Read::with_definition(
+        let mut read = Read::with_definition(
             view.syntax().clone(),
             view.prefix().map(|prefix| prefix.syntax().clone()),
             view.port_keyword(),
             view.def_keyword(),
             view.definition(),
-        )
+        );
+        read.tail.push(
+            view.conjugated_port_definition_member()
+                .map(|member| member.syntax().clone()),
+        );
+        read
     })
 }
 
