@@ -13,10 +13,10 @@ use sv2_ast::{
     ConditionalBinaryOperatorExpression, ConditionalExpression, ConjugatedPortDefinition,
     ConjugatedPortDefinitionMember, Definition, DefinitionPrefix, Dependency, ElementFilterMember,
     EnumerationDefinition, ExtendedDefinition, Import, ImportDeclaration, LibraryPackage,
-    MemberPrefix, MembershipImport, MetadataDefinition, NamespaceFeatureMember, NamespaceImport,
-    NonFeatureMember, OccurrenceDefinitionPrefix, OwnedAnnotation, Package, PackageMember,
-    QualifiedName, RelationshipBody, RootNamespace, UnaryOperatorExpression, UseCaseDefinition,
-    VisibilityIndicator,
+    MemberPrefix, MembershipImport, MetaclassificationExpression, MetadataDefinition,
+    NamespaceFeatureMember, NamespaceImport, NonFeatureMember, OccurrenceDefinitionPrefix,
+    OwnedAnnotation, Package, PackageMember, QualifiedName, RelationshipBody, RootNamespace,
+    UnaryOperatorExpression, UseCaseDefinition, VisibilityIndicator,
 };
 use sv2_syntax::{SyntaxElement, SyntaxKind, SyntaxNode, SyntaxToken};
 
@@ -3012,24 +3012,144 @@ fn assert_classification_expression_accessor(node: &SyntaxNode) {
         "a ClassificationExpression's result holds more than an EmptyFeature, at {:?}",
         node.text_range()
     );
-    // `TypeReferenceMember` and `TypeResultMember` = `ownedMemberFeature = TypeReference`,
-    // `TypeReference = ownedRelationship += ReferenceTyping`, `ReferenceTyping = type =
-    // [QualifiedName]` (`KerML` 8.2.5.8.1): the type slot holds that chain and nothing else.
     // With the result's fact above, no member of any kind stands below the operator, which
     // is what makes `operand` taking the FIRST descendant `ArgumentMember` (when none is
     // written) and `type_member` taking the LAST descendant type member equivalent
-    // mutations. Only the slot is scanned.
+    // mutations.
     assert!(
-        view.type_member()
-            .is_none_or(|member| member.descendants().skip(1).all(|inner| {
+        type_member_holds_only_a_type_reference(view.type_member()),
+        "a ClassificationExpression's type member holds more than a type reference, at {:?}",
+        node.text_range()
+    );
+}
+
+/// Whether a type member holds the type reference chain and nothing else:
+/// `TypeReferenceMember` and `TypeResultMember` = `ownedMemberFeature = TypeReference`,
+/// `TypeReference = ownedRelationship += ReferenceTyping`, `ReferenceTyping = type =
+/// [QualifiedName]` (`KerML` 8.2.5.8.1). Only the slot is scanned.
+fn type_member_holds_only_a_type_reference(member: Option<SyntaxNode>) -> bool {
+    member.is_none_or(|member| {
+        member.descendants().skip(1).all(|inner| {
+            matches!(
+                inner.kind(),
+                SyntaxKind::TypeReference | SyntaxKind::ReferenceTyping | SyntaxKind::QualifiedName
+            )
+        })
+    })
+}
+
+/// The type member a metaclassification operator owns (`KerML` 8.2.5.8.1): a
+/// `TypeReferenceMember` after the `MetaclassificationTestOperator` (`@@`), a
+/// `TypeResultMember` after the `MetaCastOperator` (`meta`). `None` for anything else.
+fn metaclassification_type_member(operator: SyntaxKind) -> Option<SyntaxKind> {
+    match operator {
+        SyntaxKind::AtAt => Some(SyntaxKind::TypeReferenceMember),
+        SyntaxKind::KwMeta => Some(SyntaxKind::TypeResultMember),
+        _ => None,
+    }
+}
+
+/// A `MetaclassificationExpression`'s non-trivia elements, asserted to be exactly
+/// `MetadataArgumentMember Operator TypeMember EmptyResultMember` (`KerML` 8.2.5.8.1), the
+/// type member the one the operator names ([`metaclassification_type_member`]).
+/// `metaclassification_expression` (`crates/sv2-syntax/src/parser/expression.rs`) builds
+/// every part whatever follows. One of each is what makes every accessor taking the last an
+/// equivalent mutation.
+fn metaclassification_elements(node: &SyntaxNode) -> Vec<SyntaxElement> {
+    let elements: Vec<SyntaxElement> = node
+        .children_with_tokens()
+        .filter(|element| !sv2_syntax::is_trivia(element.kind()))
+        .collect();
+    let kinds: Vec<SyntaxKind> = elements.iter().map(SyntaxElement::kind).collect();
+    let expected = kinds.get(1).and_then(|&operator| {
+        metaclassification_type_member(operator).map(|member| {
+            vec![
+                SyntaxKind::MetadataArgumentMember,
+                operator,
+                member,
+                SyntaxKind::EmptyResultMember,
+            ]
+        })
+    });
+    assert_eq!(
+        expected.as_ref(),
+        Some(&kinds),
+        "a MetaclassificationExpression's elements are not the production's, at {:?}",
+        node.text_range()
+    );
+    elements
+}
+
+/// What `MetaclassificationExpression` must satisfy at every node, whatever the tree: the
+/// cast contract, the differential against the node's own elements, whose shape
+/// [`metaclassification_elements`] asserts, and the three slot facts that make searching
+/// descendants equivalent for every member accessor. The members are raw (no views yet);
+/// the operator is the node's own token.
+fn assert_metaclassification_expression_accessor(node: &SyntaxNode) {
+    let view = MetaclassificationExpression::cast(node.clone());
+    assert_eq!(
+        view.is_some(),
+        node.kind() == SyntaxKind::MetaclassificationExpression,
+        "MetaclassificationExpression::cast disagreed with node.kind() at {:?} {:?}",
+        node.kind(),
+        node.text_range()
+    );
+    let Some(view) = view else {
+        return;
+    };
+    assert_eq!(
+        view.syntax(),
+        node,
+        "MetaclassificationExpression::syntax did not return the node it was cast from, at \
+         {:?}",
+        node.text_range()
+    );
+    let elements = metaclassification_elements(node);
+    let node_at = |at: usize| {
+        elements
+            .get(at)
+            .and_then(|element| element.as_node().cloned())
+    };
+    assert_eq!(
+        (
+            view.operand(),
+            view.operator(),
+            view.type_member(),
+            view.result(),
+        ),
+        (
+            node_at(0),
+            elements
+                .get(1)
+                .and_then(|element| element.as_token().cloned()),
+            node_at(2),
+            node_at(3),
+        ),
+        "a MetaclassificationExpression accessor disagrees with the node's own elements, at \
+         {:?}",
+        node.text_range()
+    );
+    // `MetadataArgumentMember = ownedRelatedElement += MetadataArgument`, reaching
+    // `ElementReferenceMember = memberElement = [QualifiedName]` through `MetadataValue` and
+    // `MetadataReference` (`KerML` 8.2.5.8.1; `ElementReferenceMember` 8.2.5.8.3): the
+    // operand slot holds that chain and nothing else. With the type and result facts, no
+    // slot holds a member, which is what makes every member accessor searching
+    // descendants, first or last, an equivalent mutation.
+    assert!(
+        view.operand()
+            .is_none_or(|operand| operand.descendants().skip(1).all(|inner| {
                 matches!(
                     inner.kind(),
-                    SyntaxKind::TypeReference
-                        | SyntaxKind::ReferenceTyping
+                    SyntaxKind::MetadataArgument
+                        | SyntaxKind::MetadataValue
+                        | SyntaxKind::MetadataReference
+                        | SyntaxKind::ElementReferenceMember
                         | SyntaxKind::QualifiedName
                 )
-            })),
-        "a ClassificationExpression's type member holds more than a type reference, at {:?}",
+            }))
+            && type_member_holds_only_a_type_reference(view.type_member())
+            && result_holds_only_an_empty_feature(view.result()),
+        "a MetaclassificationExpression's slot holds more than the clause gives it, at {:?}",
         node.text_range()
     );
 }
@@ -4213,6 +4333,7 @@ fn assert_expression_layer_accessors(node: &SyntaxNode) {
     assert_binary_operator_expression_accessor(node);
     assert_unary_operator_expression_accessor(node);
     assert_classification_expression_accessor(node);
+    assert_metaclassification_expression_accessor(node);
 }
 
 fn sweep(paths: Vec<std::path::PathBuf>) -> usize {
