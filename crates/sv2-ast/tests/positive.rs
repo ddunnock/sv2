@@ -2846,6 +2846,77 @@ fn the_conditional_binary_expressions_of_expressions_kerml_read_their_own_parts(
     );
 }
 
+/// `Expressions.kerml` lines 8-12, read for their binary operator expressions:
+///
+/// ```text
+///   line  8:  x = ToString(a * a + 3 == 4);
+///   line 10:  z : Boolean = aa & true xor zz | false implies z;
+///   line 11:  zz : Boolean = aa and true xor aa or false implies z;
+///   line 12:  grp = -x + x * y * y + a ** 3 ^ 4;
+/// ```
+///
+/// `BinaryOperatorExpression = ArgumentMember BinaryOperator ArgumentMember
+/// EmptyResultMember` (`KerML` 8.2.5.8.1). The grouping is the clause's precedence table
+/// (`docs/operator-precedence.toml`): `*` binds tighter than `+`, `+` than `==`; `&` than
+/// `xor`, `xor` than `|`; `^` and `**` share a tier and group to the RIGHT, every other operator to the
+/// left. So line 8 is `((a * a) + 3) == 4`, an argument of an invocation, line 10 is `((aa & true) xor zz) | false`, line 11's `xor` sits between
+/// `and` and `or` (both conditional, so not read here), and line 12 is
+/// `(-x + ((x * y) * y)) + (a ** (3 ^ 4))`: nesting in the left operand and, for `**`, in
+/// the right. Each answers its own operands and operator, outermost first. Read up to line
+/// 14, where the next expressions begin.
+#[test]
+fn the_binary_expressions_of_expressions_kerml_group_by_the_precedence_table() {
+    let root = tree_of(EXPRESSIONS_KERML);
+    let source = root.text().to_string();
+    let end = source
+        .find("\tb = if x > y?")
+        .and_then(|at| u32::try_from(at).ok())
+        .map(sv2_syntax::TextSize::from)
+        .expect("line 14 is in the file");
+    let collapse = |text: String| text.split_whitespace().collect::<Vec<_>>().join(" ");
+    let text = |node: Option<SyntaxNode>| {
+        collapse(node.map(|node| node.text().to_string()).unwrap_or_default())
+    };
+    let read: Vec<(String, String, String, bool)> = root
+        .descendants()
+        .filter(|node| node.text_range().end() <= end)
+        .filter_map(sv2_ast::BinaryOperatorExpression::cast)
+        .map(|expression| {
+            (
+                text(expression.left_operand()),
+                expression
+                    .operator()
+                    .map(|operator| operator.text().to_owned())
+                    .unwrap_or_default(),
+                text(expression.right_operand()),
+                expression.result().is_some(),
+            )
+        })
+        .collect();
+    let row = |left: &str, operator: &str, right: &str| {
+        (left.to_owned(), operator.to_owned(), right.to_owned(), true)
+    };
+    assert_eq!(
+        read,
+        [
+            row("a * a + 3", "==", "4"),
+            row("a * a", "+", "3"),
+            row("a", "*", "a"),
+            row("aa & true xor zz", "|", "false"),
+            row("aa & true", "xor", "zz"),
+            row("aa", "&", "true"),
+            row("aa and true", "xor", "aa"),
+            row("-x + x * y * y", "+", "a ** 3 ^ 4"),
+            row("-x", "+", "x * y * y"),
+            row("x * y", "*", "y"),
+            row("x", "*", "y"),
+            row("a", "**", "3 ^ 4"),
+            row("3", "^", "4"),
+        ],
+        "lines 8, 10, 11 and 12, outermost first"
+    );
+}
+
 /// An individual definition's basic prefix, `individual`, `#` keywords and `def` as
 /// written, what its definition declares, and whether it owns its empty multiplicity.
 type IndividualDefinitionRead = (
