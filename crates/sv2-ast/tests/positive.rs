@@ -2511,6 +2511,69 @@ fn the_port_definitions_of_two_files_read_their_keywords_prefix_and_definition()
     );
 }
 
+/// For every `ConjugatedPortDefinition` in the corpus file at `relative`: what the nearest
+/// port definition above it declares, whether it is zero width, and whether what
+/// `conjugation()` answers is a `PortConjugation`, zero width.
+fn conjugates_of(relative: &str) -> Vec<(Option<String>, bool, bool)> {
+    tree_of(relative)
+        .descendants()
+        .filter_map(sv2_ast::ConjugatedPortDefinition::cast)
+        .map(|conjugate| {
+            (
+                conjugate
+                    .syntax()
+                    .ancestors()
+                    .find_map(sv2_ast::PortDefinition::cast)
+                    .and_then(|port| port.definition())
+                    .and_then(|definition| definition.declaration())
+                    .map(|declaration| declaration.text().to_string()),
+                conjugate.syntax().text_range().is_empty(),
+                conjugate.conjugation().is_some_and(|conjugation| {
+                    conjugation.kind() == SyntaxKind::PortConjugation
+                        && conjugation.text_range().is_empty()
+                }),
+            )
+        })
+        .collect()
+}
+
+/// `ConjugationTest.sysml` and `AHFCoreLib.sysml`, read for their conjugated port
+/// definitions: one per port definition, and none for a `~`.
+///
+/// ```text
+///   ConjugationTest   line 2:  port def P;              declares ~P without writing it
+///                     lines 6, 11, 16, 22, 27, 31:  ... : ~P   six ConjugatedPortTypings
+///   AHFCoreLib        lines 7, 12, 15, 19:  #service port def ...   four port definitions
+/// ```
+///
+/// "Every port definition implicitly declares its conjugate": `PortDefinition` ends with
+/// `ownedRelationship += ConjugatedPortDefinitionMember`, and `ConjugatedPortDefinition =
+/// ownedRelationship += PortConjugation`, `PortConjugation = { }` (`SysML` 8.2.2.12), so
+/// each port definition has one, written nowhere and so zero width. The first file is
+/// chosen because it writes `~P` six times, and `~` is a `ConjugatedPortTyping` (8.2.2.12),
+/// which names the conjugate and declares none: the file has one conjugate, not seven. The
+/// second has four port definitions, two of them subclassifying the other two, and a
+/// conjugate for each, in source order.
+#[test]
+fn every_port_definition_has_one_conjugate_and_a_tilde_declares_none() {
+    let conjugate = |declaration: &str| (Some(declaration.to_owned()), true, true);
+    assert_eq!(
+        conjugates_of(CONJUGATION_TEST),
+        [conjugate("P")],
+        "P's, and nothing for the six `~P`s"
+    );
+    assert_eq!(
+        conjugates_of(AHF_CORE_LIB),
+        [
+            conjugate("ServiceDiscovery"),
+            conjugate("ServiceDiscoveryDD :> ServiceDiscovery"),
+            conjugate("Authorisation"),
+            conjugate("AuthorisationDD :> Authorisation"),
+        ],
+        "one per port definition, in source order"
+    );
+}
+
 /// An individual definition's basic prefix, `individual`, `#` keywords and `def` as
 /// written, what its definition declares, and whether it owns its empty multiplicity.
 type IndividualDefinitionRead = (
