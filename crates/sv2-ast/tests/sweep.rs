@@ -15,9 +15,9 @@ use sv2_ast::{
     EnumerationDefinition, ExtendedDefinition, ExtentExpression, Identification, Import,
     ImportDeclaration, LibraryPackage, MemberPrefix, MembershipImport,
     MetaclassificationExpression, MetadataDefinition, NamespaceFeatureMember, NamespaceImport,
-    NonFeatureMember, OccurrenceDefinitionPrefix, OwnedAnnotation, Package, PackageMember,
-    QualifiedName, RelationshipBody, RootNamespace, UnaryOperatorExpression, UseCaseDefinition,
-    VisibilityIndicator,
+    NonFeatureMember, OccurrenceDefinitionPrefix, OwnedAnnotation, Package, PackageDeclaration,
+    PackageMember, QualifiedName, RelationshipBody, RootNamespace, UnaryOperatorExpression,
+    UseCaseDefinition, VisibilityIndicator,
 };
 use sv2_syntax::{SyntaxElement, SyntaxKind, SyntaxNode, SyntaxToken};
 
@@ -1496,12 +1496,16 @@ fn assert_package_accessor(node: &SyntaxNode) {
     assert_eq!(
         (
             package.prefix_metadata().collect::<Vec<_>>(),
-            package.declaration(),
+            package
+                .declaration()
+                .map(|declaration| declaration.syntax().clone()),
             package.body()
         ),
         (
             package.prefix_metadata().collect::<Vec<_>>(),
-            package.declaration(),
+            package
+                .declaration()
+                .map(|declaration| declaration.syntax().clone()),
             package.body()
         ),
         "a Package accessor disagreed with itself between two calls"
@@ -1548,7 +1552,11 @@ fn assert_package_slots(node: &SyntaxNode, package: &Package) {
     assert_eq!(
         package
             .prefix_metadata()
-            .chain(package.declaration())
+            .chain(
+                package
+                    .declaration()
+                    .map(|declaration| declaration.syntax().clone())
+            )
             .chain(package.body())
             .collect::<Vec<_>>(),
         expected,
@@ -1602,13 +1610,17 @@ fn assert_library_package_accessor(node: &SyntaxNode) {
         (
             library.is_standard(),
             library.prefix_metadata().collect::<Vec<_>>(),
-            library.declaration(),
+            library
+                .declaration()
+                .map(|declaration| declaration.syntax().clone()),
             library.body()
         ),
         (
             library.is_standard(),
             library.prefix_metadata().collect::<Vec<_>>(),
-            library.declaration(),
+            library
+                .declaration()
+                .map(|declaration| declaration.syntax().clone()),
             library.body()
         ),
         "a LibraryPackage accessor disagreed with itself between two calls"
@@ -1685,7 +1697,11 @@ fn assert_library_package_slots(node: &SyntaxNode, library: &LibraryPackage) {
     assert_eq!(
         library
             .prefix_metadata()
-            .chain(library.declaration())
+            .chain(
+                library
+                    .declaration()
+                    .map(|declaration| declaration.syntax().clone())
+            )
             .chain(library.body())
             .collect::<Vec<_>>(),
         expected,
@@ -3283,6 +3299,61 @@ fn assert_identification_accessor(node: &SyntaxNode) {
     );
 }
 
+/// What `PackageDeclaration` must satisfy at every node, whatever the tree: the cast
+/// contract; the exact shape `'package' Identification` (`SysML` 8.2.2.5.1, `KerML`
+/// 8.2.5.13), which `package_declaration` (`crates/sv2-syntax/src/parser/namespace.rs`)
+/// builds whenever it is entered; and the differential against those elements. One of each
+/// is what makes both accessors taking the last an equivalent mutation, and the keyword
+/// standing first makes `package_keyword` searching descendant tokens one. `identification`
+/// searching descendants is equivalent because an identification holds no node, which
+/// `assert_identification_accessor` asserts.
+fn assert_package_declaration_accessor(node: &SyntaxNode) {
+    let view = PackageDeclaration::cast(node.clone());
+    assert_eq!(
+        view.is_some(),
+        node.kind() == SyntaxKind::PackageDeclaration,
+        "PackageDeclaration::cast disagreed with node.kind() at {:?} {:?}",
+        node.kind(),
+        node.text_range()
+    );
+    let Some(view) = view else {
+        return;
+    };
+    assert_eq!(
+        view.syntax(),
+        node,
+        "PackageDeclaration::syntax did not return the node it was cast from, at {:?}",
+        node.text_range()
+    );
+    let elements: Vec<SyntaxElement> = node
+        .children_with_tokens()
+        .filter(|element| !sv2_syntax::is_trivia(element.kind()))
+        .collect();
+    assert_eq!(
+        elements.iter().map(SyntaxElement::kind).collect::<Vec<_>>(),
+        [SyntaxKind::KwPackage, SyntaxKind::Identification],
+        "a PackageDeclaration's elements are not the production's, at {:?}",
+        node.text_range()
+    );
+    assert_eq!(
+        (
+            view.package_keyword(),
+            view.identification()
+                .map(|identification| identification.syntax().clone()),
+        ),
+        (
+            elements
+                .first()
+                .and_then(|element| element.as_token().cloned()),
+            elements
+                .get(1)
+                .and_then(|element| element.as_node().cloned()),
+        ),
+        "a PackageDeclaration accessor disagrees with the node's own elements, at {:?}",
+        node.text_range()
+    );
+}
+
 /// What `ViewpointDefinition` must satisfy at every node, whatever the tree.
 fn assert_viewpoint_definition_accessor(node: &SyntaxNode) {
     assert_simple_definition(node, &simple_definitions::VIEWPOINT);
@@ -4404,6 +4475,7 @@ fn assert_simple_definition_slots(
 fn assert_namespace_layer_accessors(node: &SyntaxNode) {
     assert_root_namespace_accessor(node);
     assert_identification_accessor(node);
+    assert_package_declaration_accessor(node);
     assert_import_accessor(node);
     assert_package_member_accessor(node);
     assert_alias_member_accessor(node);

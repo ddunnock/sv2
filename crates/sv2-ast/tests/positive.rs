@@ -1064,7 +1064,7 @@ fn the_packages_of_12a_dependency_each_report_their_own_declaration_and_body() {
 
     let declarations: Vec<Option<String>> = packages
         .iter()
-        .map(|package| package.declaration().map(|d| d.text().to_string()))
+        .map(|package| package.declaration().map(|d| d.syntax().text().to_string()))
         .collect();
     assert_eq!(
         declarations,
@@ -1137,7 +1137,7 @@ fn prefix_metadata_on_a_package_is_reported_in_source_order() {
     assert_eq!(
         package
             .declaration()
-            .map(|d| d.text().to_string())
+            .map(|d| d.syntax().text().to_string())
             .as_deref(),
         Some("package P"),
         "the metadata is not the declaration"
@@ -1180,7 +1180,7 @@ fn the_two_library_packages_of_14c_are_not_standard_and_close_their_own_bodies()
     assert_eq!(
         libraries
             .iter()
-            .map(|library| library.declaration().map(|d| d.text().to_string()))
+            .map(|library| library.declaration().map(|d| d.syntax().text().to_string()))
             .collect::<Vec<_>>(),
         [
             Some("package FMEALibrary".to_owned()),
@@ -1256,7 +1256,7 @@ fn standard_and_prefix_metadata_are_each_library_packages_own() {
                     .prefix_metadata()
                     .map(|member| member.text().to_string().trim().to_owned())
                     .collect(),
-                library.declaration().map(|d| d.text().to_string()),
+                library.declaration().map(|d| d.syntax().text().to_string()),
             )
         })
         .collect();
@@ -4999,4 +4999,40 @@ fn a_short_name_with_spaces_inside_its_brackets_is_still_the_short_name() {
         read,
         [(Some("a".to_owned()), Some("A".to_owned()), true, true)]
     );
+}
+
+/// `Classes.kerml`, read for its package declarations:
+///
+/// ```text
+///   line  1:  package Classes {
+///   line 22:          package P { }
+/// ```
+///
+/// `PackageDeclaration = 'package' Identification` (`KerML` 8.2.5.13): the keyword, then
+/// the identification, here a name alone. Line 22's package is nested in a class body, so
+/// each declaration answers its own name, the outer first.
+#[test]
+fn the_package_declarations_of_classes_kerml_read_keyword_and_name() {
+    let read: Vec<_> = tree_of(CLASSES_KERML)
+        .descendants()
+        .filter_map(sv2_ast::PackageDeclaration::cast)
+        .map(|declaration| {
+            (
+                declaration
+                    .package_keyword()
+                    .map(|keyword| (keyword.kind(), keyword.text().to_owned())),
+                declaration
+                    .identification()
+                    .and_then(|identification| identification.name())
+                    .map(|name| name.text().to_owned()),
+            )
+        })
+        .collect();
+    let package = |name: &str| {
+        (
+            Some((SyntaxKind::KwPackage, "package".to_owned())),
+            Some(name.to_owned()),
+        )
+    };
+    assert_eq!(read, [package("Classes"), package("P")]);
 }
