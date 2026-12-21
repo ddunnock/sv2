@@ -191,6 +191,7 @@ fn measure_all_trees(counts: &mut Counts) {
                 }
                 SyntaxKind::VisibilityIndicator => measure_visibility(counts, &node),
                 SyntaxKind::FilterPackageMember => measure_filter_package_member(counts, &node),
+                SyntaxKind::Step => measure_step(counts, &node),
                 // port_definition.rs, `conjugated_port_definition_member()`: "No tree in the
                 // repository nests a port definition in another's body, so
                 // `tests/positive.rs` writes one by hand" -- which is why reading
@@ -294,6 +295,32 @@ fn measure_filter_package_member(counts: &mut Counts, member: &SyntaxNode) {
     }
 }
 
+/// `step.rs`'s figures, at one `Step`.
+fn measure_step(counts: &mut Counts, step: &SyntaxNode) {
+    // `value_part()` and `body()`: "No tree in the repository writes a step with a value
+    // part", which is why `value_part()` returning nothing, and `body()` reading
+    // descendants, survive the sweep and a `tests/positive.rs` case catches them.
+    if step
+        .children()
+        .any(|child| child.kind() == SyntaxKind::ValuePart)
+    {
+        bump(counts, "step: writes a value part");
+    }
+    // `declaration()`: "no tree in the repository writes a step whose prefix holds a cross
+    // feature", which is why reading descendants survives the sweep.
+    if step
+        .children()
+        .filter(|child| child.kind() == SyntaxKind::FeaturePrefix)
+        .any(|prefix| {
+            prefix
+                .children()
+                .any(|below| below.kind() == SyntaxKind::OwnedCrossFeatureMember)
+        })
+    {
+        bump(counts, "step: its prefix holds a cross feature");
+    }
+}
+
 /// `visibility_indicator.rs`'s figures, at one indicator.
 fn measure_visibility(counts: &mut Counts, indicator: &SyntaxNode) {
     // "744 indicators sit under `Import` and 77 under `MemberPrefix` ... which is why the
@@ -386,6 +413,8 @@ fn the_corpus_counts_the_doc_comments_argue_from_still_hold() {
         ("identification: a short name with nothing after it", 0),
         ("identification: trivia directly after `<`", 0),
         ("filter_package: nested in a filter condition", 0),
+        ("step: writes a value part", 0),
+        ("step: its prefix holds a cross feature", 0),
         ("root_namespace: an Error member in a rejection file", 64),
     ]
     .into_iter()

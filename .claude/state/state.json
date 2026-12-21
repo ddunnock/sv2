@@ -1,7 +1,7 @@
 {
   "schema_version": 2,
   "generated": {
-    "regenerated_utc": "2026-12-21T21:57:31Z",
+    "regenerated_utc": "2026-12-21T22:04:25Z",
     "gates": {
       "vendor": "pass",
       "namespace": "pass",
@@ -27,16 +27,16 @@
     },
     "ast_coverage": {
       "declared": 463,
-      "implemented": 60,
-      "unimplemented": 403,
+      "implemented": 61,
+      "unimplemented": 402,
       "absent": 0,
       "unproved": 0,
       "unswept": 0,
       "stray": 0,
-      "percent": 13.0
+      "percent": 13.2
     },
     "tests": {
-      "unit": 944,
+      "unit": 947,
       "snapshots": 8,
       "corpus_files": 311,
       "negative_cases": 299,
@@ -50,14 +50,14 @@
       "vendor_total": 332
     },
     "commits": [
+      "c5783da Merge ast-feature",
+      "65466b4 Add the Feature accessor",
       "7ce37b4 Merge ast-filter-package",
       "b71d4a6 Add the FilterPackage accessor",
       "20137b3 Merge handoff-after-package-body",
       "1326bf0 Update the handoff: PackageBody landed, FilterPackage next",
       "cd8a6f2 Merge ast-package-body",
-      "1003022 Add the PackageBody accessor",
-      "7f386f3 Merge close-session-2026-12-21-3",
-      "96d6022 Close the session: 51 to 57 of 463, PackageBody next"
+      "1003022 Add the PackageBody accessor"
     ]
   },
   "authored": {
