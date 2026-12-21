@@ -194,6 +194,23 @@ fn measure_all_trees(counts: &mut Counts) {
                 // repository nests a port definition in another's body, so
                 // `tests/positive.rs` writes one by hand" -- which is why reading
                 // descendants survives the sweep.
+                // conditional_expression.rs, `token()`: "no tree in the repository nests a
+                // conditional in another's condition or then branch", which is why reading
+                // descendant tokens survives the sweep and a hand-written case catches it.
+                SyntaxKind::ArgumentMember | SyntaxKind::ArgumentExpressionMember
+                    if node.parent().is_some_and(|parent| {
+                        parent.kind() == SyntaxKind::ConditionalExpression
+                    }) && node.prev_sibling().is_none_or(|before| {
+                        before.kind() != SyntaxKind::ArgumentExpressionMember
+                    }) && node
+                        .descendants()
+                        .any(|below| below.kind() == SyntaxKind::ConditionalExpression) =>
+                {
+                    bump(
+                        counts,
+                        "conditional_expression: nested in a condition or then branch",
+                    );
+                }
                 SyntaxKind::PortDefinition
                     if node
                         .ancestors()
@@ -295,6 +312,10 @@ fn the_corpus_counts_the_doc_comments_argue_from_still_hold() {
         ("visibility_indicator: under anything else", 0),
         ("visibility_indicator: empty", 0),
         ("port_definition: nested in a port definition", 0),
+        (
+            "conditional_expression: nested in a condition or then branch",
+            0,
+        ),
         ("root_namespace: an Error member in a rejection file", 64),
     ]
     .into_iter()

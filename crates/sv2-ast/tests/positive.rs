@@ -2650,6 +2650,135 @@ fn a_port_definition_nested_in_another_does_not_lend_it_its_conjugate_member() {
     );
 }
 
+const EXPRESSIONS_KERML: &str = "vendor/corpus/kerml/src/examples/Simple Tests/Expressions.kerml";
+
+const LOGICAL_EXPRESSIONS_15_04: &str = "vendor/corpus/sysml/src/validation/\
+     15-Properties-Values-Expressions/15_04-Logical Expressions.sysml";
+
+/// A conditional expression read: its condition, then branch and else branch as written,
+/// each with its whitespace collapsed, and whether its `if`, `?` and `else` are its own.
+type ConditionalRead = (String, String, String, bool);
+
+/// Every `ConditionalExpression` under `root`, in preorder, read.
+fn conditionals_in(root: &SyntaxNode) -> Vec<ConditionalRead> {
+    let text = |node: Option<SyntaxNode>| {
+        node.map(|node| {
+            node.text()
+                .to_string()
+                .split_whitespace()
+                .collect::<Vec<_>>()
+                .join(" ")
+        })
+        .unwrap_or_default()
+    };
+    root.descendants()
+        .filter_map(sv2_ast::ConditionalExpression::cast)
+        .map(|conditional| {
+            let own = |token: Option<SyntaxToken>, kind: SyntaxKind| {
+                token.is_some_and(|token| {
+                    token.kind() == kind && token.parent().as_ref() == Some(conditional.syntax())
+                })
+            };
+            (
+                text(conditional.condition()),
+                text(conditional.then_branch()),
+                text(conditional.else_branch()),
+                own(conditional.if_keyword(), SyntaxKind::KwIf)
+                    && own(conditional.question_token(), SyntaxKind::Question)
+                    && own(conditional.else_keyword(), SyntaxKind::KwElse),
+            )
+        })
+        .collect()
+}
+
+/// A conditional read as `conditionals_in` reads a whole one.
+fn conditional(condition: &str, then: &str, otherwise: &str) -> ConditionalRead {
+    (
+        condition.to_owned(),
+        then.to_owned(),
+        otherwise.to_owned(),
+        true,
+    )
+}
+
+/// `Expressions.kerml` and `15_04-Logical Expressions.sysml`, read for their conditional
+/// expressions:
+///
+/// ```text
+///   Expressions        line 14:  b = if x > y? x-y else y-x;
+///                      lines 41-44:  xx = if x == 1 and y == 2? a
+///                                         else if x == 2? b
+///                                         else if x == 3? c
+///                                         else 0;
+///   Logical Expressions  lines 19-20:  if isHighPerformance? engine istype '6CylEngine'
+///                                      else engine istype '4CylEngine'
+/// ```
+///
+/// `ConditionalExpression = 'if' ArgumentMember '?' ArgumentExpressionMember 'else'
+/// ArgumentExpressionMember EmptyResultMember` (`KerML` 8.2.5.8.1). The `else` branch is
+/// read at the same tier, so the chain on lines 41-44 is three conditionals, each the
+/// previous one's else branch, and each answers its own condition and branches, not a
+/// nested one's. The first file is chosen for that chain and for operands of three kinds
+/// (comparison, `and`, arithmetic); the second for the same production in `SysML`, with
+/// `istype` classifications as branches.
+#[test]
+fn the_conditionals_of_two_files_read_their_own_condition_and_branches() {
+    assert_eq!(
+        conditionals_in(&tree_of(EXPRESSIONS_KERML)),
+        [
+            conditional("x > y", "x-y", "y-x"),
+            conditional(
+                "x == 1 and y == 2",
+                "a",
+                "if x == 2? b else if x == 3? c else 0"
+            ),
+            conditional("x == 2", "b", "if x == 3? c else 0"),
+            conditional("x == 3", "c", "0"),
+        ],
+        "line 14, then the chain outermost first"
+    );
+    assert_eq!(
+        conditionals_in(&tree_of(LOGICAL_EXPRESSIONS_15_04)),
+        [conditional(
+            "isHighPerformance",
+            "engine istype '6CylEngine'",
+            "engine istype '4CylEngine'"
+        )],
+        "lines 19-20"
+    );
+}
+
+/// A conditional nested in the THEN branch, and one in the condition, hand-written because
+/// the corpus nests conditionals only in else branches:
+///
+/// ```text
+/// attribute x = if (if p ? q else r) ? if a ? b else c else d;
+/// ```
+///
+/// The then branch is read at tier 15, so it may itself be a bare conditional, and the
+/// condition one tier tighter, so a conditional there is parenthesized (`KerML` 8.2.5.8.1,
+/// and `conditional_expression` in `crates/sv2-syntax/src/parser/expression.rs`). Both
+/// inner conditionals come before the outer one's own `?`, `else` and second branch in
+/// preorder, so an accessor searching below the outer node rather than among its children
+/// would answer an inner one's. Each answers its own.
+#[test]
+fn a_conditional_nested_in_a_then_branch_or_condition_lends_the_outer_nothing() {
+    let parse = trees::parsed(
+        "package P { attribute x = if (if p ? q else r) ? if a ? b else c else d; }",
+        sv2_syntax::Language::SysMl,
+    );
+    assert!(parse.errors().is_empty(), "{:?}", parse.errors());
+    assert_eq!(
+        conditionals_in(&parse.syntax()),
+        [
+            conditional("(if p ? q else r)", "if a ? b else c", "d"),
+            conditional("p", "q", "r"),
+            conditional("a", "b", "c"),
+        ],
+        "the outer one first, then the condition's, then the then branch's"
+    );
+}
+
 /// An individual definition's basic prefix, `individual`, `#` keywords and `def` as
 /// written, what its definition declares, and whether it owns its empty multiplicity.
 type IndividualDefinitionRead = (
