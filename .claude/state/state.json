@@ -1,7 +1,7 @@
 {
   "schema_version": 2,
   "generated": {
-    "regenerated_utc": "2026-12-21T20:28:31Z",
+    "regenerated_utc": "2026-12-21T20:37:16Z",
     "gates": {
       "vendor": "pass",
       "namespace": "pass",
@@ -27,16 +27,16 @@
     },
     "ast_coverage": {
       "declared": 463,
-      "implemented": 52,
-      "unimplemented": 411,
+      "implemented": 53,
+      "unimplemented": 410,
       "absent": 0,
       "unproved": 0,
       "unswept": 0,
       "stray": 0,
-      "percent": 11.2
+      "percent": 11.4
     },
     "tests": {
-      "unit": 918,
+      "unit": 921,
       "snapshots": 8,
       "corpus_files": 311,
       "negative_cases": 299,
@@ -50,14 +50,14 @@
       "vendor_total": 332
     },
     "commits": [
+      "911c2a2 Merge ast-unary-operator-expression",
+      "4b23cdb Add the UnaryOperatorExpression accessor",
       "11f6d35 Merge close-session-2026-12-21-2",
       "0d5413f Close the session: 48 to 51 of 463, UnaryOperatorExpression next",
       "b0fcdcd Merge ast-binary-operator-expression",
       "5482f8a Add the BinaryOperatorExpression accessor",
       "e4d6bb1 Merge ast-conditional-binary-operator-expression",
-      "0aa39c2 Add the ConditionalBinaryOperatorExpression accessor",
-      "36c64fb Merge ast-conditional-expression",
-      "2402bcb Add the ConditionalExpression accessor, the first of the expression layer"
+      "0aa39c2 Add the ConditionalBinaryOperatorExpression accessor"
     ]
   },
   "authored": {

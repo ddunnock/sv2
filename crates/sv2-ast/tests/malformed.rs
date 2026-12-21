@@ -6,7 +6,7 @@ mod simple_definitions;
 mod trees;
 
 use sv2_ast::{
-    AliasMember, AstNode, AttributeDefinition, BinaryOperatorExpression,
+    AliasMember, AstNode, AttributeDefinition, BinaryOperatorExpression, ClassificationExpression,
     ConditionalBinaryOperatorExpression, ConditionalExpression, ConjugatedPortDefinition,
     ConjugatedPortDefinitionMember, Definition, DefinitionPrefix, Dependency, ElementFilterMember,
     EnumerationDefinition, ExtendedDefinition, Import, LibraryPackage, MemberPrefix,
@@ -3188,6 +3188,67 @@ fn a_binary_expression_with_no_right_operand_has_a_zero_width_one() {
         offset_on_line(BINARY_RIGHT_MISSING, "\tattribute x = a + ;", ";")
             .into_iter()
             .collect::<Vec<_>>()
+    );
+}
+
+const CLASSIFICATION_TYPE_MISSING: &str =
+    include_str!("malformed/classification-expression/type-missing.sysml");
+
+/// `classification-expression/type-missing.sysml`: `a istype ;`, then a whole `b as C`. The
+/// fixture's header states the recovery and cites the parser for it.
+#[test]
+fn a_classification_expression_with_no_type_has_a_zero_width_type_member() {
+    let parse = trees::parsed(CLASSIFICATION_TYPE_MISSING, Language::SysMl);
+    let text = |node: Option<SyntaxNode>| node.map(|node| node.text().to_string());
+    // 1, 2 and 3: two expressions; x's type member empty, the rest of x whole; y whole.
+    let read: Vec<_> = parse
+        .syntax()
+        .descendants()
+        .filter_map(ClassificationExpression::cast)
+        .map(|expression| {
+            (
+                text(expression.operand()),
+                expression
+                    .operator()
+                    .map(|operator| (operator.kind(), operator.text().to_owned())),
+                expression
+                    .type_member()
+                    .map(|member| (member.kind(), member.text().to_string())),
+                expression.result().is_some(),
+            )
+        })
+        .collect();
+    assert_eq!(
+        read,
+        [
+            (
+                Some("a".to_owned()),
+                Some((SyntaxKind::KwIstype, "istype".to_owned())),
+                Some((SyntaxKind::TypeReferenceMember, String::new())),
+                true,
+            ),
+            (
+                Some("b".to_owned()),
+                Some((SyntaxKind::KwAs, "as".to_owned())),
+                Some((SyntaxKind::TypeResultMember, "C".to_owned())),
+                true,
+            ),
+        ]
+    );
+    // 2. reported once, on the `;` where the type should be.
+    assert_eq!(
+        parse
+            .errors()
+            .iter()
+            .map(|error| usize::from(error.range().start()))
+            .collect::<Vec<_>>(),
+        offset_on_line(
+            CLASSIFICATION_TYPE_MISSING,
+            "\tattribute x = a istype ;",
+            ";"
+        )
+        .into_iter()
+        .collect::<Vec<_>>()
     );
 }
 
