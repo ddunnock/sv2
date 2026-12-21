@@ -9,13 +9,14 @@ mod simple_definitions;
 mod trees;
 
 use sv2_ast::{
-    AliasMember, AstNode, BinaryOperatorExpression, ConditionalBinaryOperatorExpression,
-    ConditionalExpression, ConjugatedPortDefinition, ConjugatedPortDefinitionMember, Definition,
-    DefinitionPrefix, Dependency, ElementFilterMember, EnumerationDefinition, ExtendedDefinition,
-    Import, ImportDeclaration, LibraryPackage, MemberPrefix, MembershipImport, MetadataDefinition,
-    NamespaceFeatureMember, NamespaceImport, NonFeatureMember, OccurrenceDefinitionPrefix,
-    OwnedAnnotation, Package, PackageMember, QualifiedName, RelationshipBody, RootNamespace,
-    UnaryOperatorExpression, UseCaseDefinition, VisibilityIndicator,
+    AliasMember, AstNode, BinaryOperatorExpression, ClassificationExpression,
+    ConditionalBinaryOperatorExpression, ConditionalExpression, ConjugatedPortDefinition,
+    ConjugatedPortDefinitionMember, Definition, DefinitionPrefix, Dependency, ElementFilterMember,
+    EnumerationDefinition, ExtendedDefinition, Import, ImportDeclaration, LibraryPackage,
+    MemberPrefix, MembershipImport, MetadataDefinition, NamespaceFeatureMember, NamespaceImport,
+    NonFeatureMember, OccurrenceDefinitionPrefix, OwnedAnnotation, Package, PackageMember,
+    QualifiedName, RelationshipBody, RootNamespace, UnaryOperatorExpression, UseCaseDefinition,
+    VisibilityIndicator,
 };
 use sv2_syntax::{SyntaxElement, SyntaxKind, SyntaxNode, SyntaxToken};
 
@@ -2895,16 +2896,140 @@ fn assert_unary_operator_expression_accessor(node: &SyntaxNode) {
         "a UnaryOperatorExpression accessor disagrees with the node's own elements, at {:?}",
         node.text_range()
     );
-    // `EmptyResultMember = ownedRelatedElement += EmptyFeature`, `EmptyFeature = { }`
-    // (`KerML` 8.2.5.8.1): the result slot holds nothing that is another result. With the
-    // result the node's last element, that is what makes `result` taking the LAST
-    // descendant `EmptyResultMember` an equivalent mutation. Only the slot is scanned.
     assert!(
-        view.result().is_none_or(|result| result
+        result_holds_only_an_empty_feature(view.result()),
+        "a UnaryOperatorExpression's result holds more than an EmptyFeature, at {:?}",
+        node.text_range()
+    );
+}
+
+/// Whether an operator expression's result slot holds an `EmptyFeature` and nothing else:
+/// `EmptyResultMember = ownedRelatedElement += EmptyFeature`, `EmptyFeature = { }`
+/// (`KerML` 8.2.5.8.1). With the result the node's last element, as each caller's shape
+/// asserts, nothing after it in preorder is a member of any kind, which is what makes an
+/// accessor taking the LAST descendant of its kind (the result's, and for
+/// `ClassificationExpression` the type member's) an equivalent mutation. Only the slot is
+/// scanned.
+fn result_holds_only_an_empty_feature(result: Option<SyntaxNode>) -> bool {
+    result.is_none_or(|result| {
+        result
             .descendants()
             .skip(1)
-            .all(|inner| inner.kind() != SyntaxKind::EmptyResultMember)),
-        "a UnaryOperatorExpression's result holds another result, at {:?}",
+            .all(|inner| inner.kind() == SyntaxKind::EmptyFeature)
+    })
+}
+
+/// The type member a classification operator owns (`KerML` 8.2.5.8.1): a
+/// `TypeReferenceMember` after a `ClassificationTestOperator` (`istype`, `hastype`, `@`),
+/// a `TypeResultMember` after the `CastOperator` (`as`). `None` for anything else.
+fn classification_type_member(operator: SyntaxKind) -> Option<SyntaxKind> {
+    match operator {
+        SyntaxKind::KwIstype | SyntaxKind::KwHastype | SyntaxKind::At => {
+            Some(SyntaxKind::TypeReferenceMember)
+        }
+        SyntaxKind::KwAs => Some(SyntaxKind::TypeResultMember),
+        _ => None,
+    }
+}
+
+/// A `ClassificationExpression`'s non-trivia elements, asserted to be exactly
+/// `ArgumentMember? Operator TypeMember EmptyResultMember` (`KerML` 8.2.5.8.1), the type
+/// member the one the operator names ([`classification_type_member`]). Both builders in
+/// `crates/sv2-syntax/src/parser/expression.rs` open the node on the operator and build the
+/// type member and the result whatever follows. At most one of each is what makes every
+/// accessor taking the last an equivalent mutation.
+fn classification_elements(node: &SyntaxNode) -> Vec<SyntaxElement> {
+    let elements: Vec<SyntaxElement> = node
+        .children_with_tokens()
+        .filter(|element| !sv2_syntax::is_trivia(element.kind()))
+        .collect();
+    let kinds: Vec<SyntaxKind> = elements.iter().map(SyntaxElement::kind).collect();
+    let head = usize::from(kinds.first() == Some(&SyntaxKind::ArgumentMember));
+    let expected = kinds.get(head).and_then(|&operator| {
+        classification_type_member(operator).map(|member| {
+            let mut expected = kinds.get(..head).unwrap_or_default().to_vec();
+            expected.extend([operator, member, SyntaxKind::EmptyResultMember]);
+            expected
+        })
+    });
+    assert_eq!(
+        expected.as_ref(),
+        Some(&kinds),
+        "a ClassificationExpression's elements are not the production's, at {:?}",
+        node.text_range()
+    );
+    elements
+}
+
+/// What `ClassificationExpression` must satisfy at every node, whatever the tree: the cast
+/// contract, and the differential against the node's own elements, whose shape
+/// [`classification_elements`] asserts. The members are raw (no views yet); the operator is
+/// the node's own token.
+fn assert_classification_expression_accessor(node: &SyntaxNode) {
+    let view = ClassificationExpression::cast(node.clone());
+    assert_eq!(
+        view.is_some(),
+        node.kind() == SyntaxKind::ClassificationExpression,
+        "ClassificationExpression::cast disagreed with node.kind() at {:?} {:?}",
+        node.kind(),
+        node.text_range()
+    );
+    let Some(view) = view else {
+        return;
+    };
+    assert_eq!(
+        view.syntax(),
+        node,
+        "ClassificationExpression::syntax did not return the node it was cast from, at {:?}",
+        node.text_range()
+    );
+    let elements = classification_elements(node);
+    let (operand, rest) = match elements.split_first() {
+        Some((first, rest)) if first.kind() == SyntaxKind::ArgumentMember => {
+            (first.as_node().cloned(), rest)
+        }
+        _ => (None, elements.as_slice()),
+    };
+    let node_at = |at: usize| rest.get(at).and_then(|element| element.as_node().cloned());
+    assert_eq!(
+        (
+            view.operand(),
+            view.operator(),
+            view.type_member(),
+            view.result(),
+        ),
+        (
+            operand,
+            rest.first().and_then(|element| element.as_token().cloned()),
+            node_at(1),
+            node_at(2),
+        ),
+        "a ClassificationExpression accessor disagrees with the node's own elements, at {:?}",
+        node.text_range()
+    );
+    assert!(
+        result_holds_only_an_empty_feature(view.result()),
+        "a ClassificationExpression's result holds more than an EmptyFeature, at {:?}",
+        node.text_range()
+    );
+    // `TypeReferenceMember` and `TypeResultMember` = `ownedMemberFeature = TypeReference`,
+    // `TypeReference = ownedRelationship += ReferenceTyping`, `ReferenceTyping = type =
+    // [QualifiedName]` (`KerML` 8.2.5.8.1): the type slot holds that chain and nothing else.
+    // With the result's fact above, no member of any kind stands below the operator, which
+    // is what makes `operand` taking the FIRST descendant `ArgumentMember` (when none is
+    // written) and `type_member` taking the LAST descendant type member equivalent
+    // mutations. Only the slot is scanned.
+    assert!(
+        view.type_member()
+            .is_none_or(|member| member.descendants().skip(1).all(|inner| {
+                matches!(
+                    inner.kind(),
+                    SyntaxKind::TypeReference
+                        | SyntaxKind::ReferenceTyping
+                        | SyntaxKind::QualifiedName
+                )
+            })),
+        "a ClassificationExpression's type member holds more than a type reference, at {:?}",
         node.text_range()
     );
 }
@@ -4087,6 +4212,7 @@ fn assert_expression_layer_accessors(node: &SyntaxNode) {
     assert_conditional_binary_operator_expression_accessor(node);
     assert_binary_operator_expression_accessor(node);
     assert_unary_operator_expression_accessor(node);
+    assert_classification_expression_accessor(node);
 }
 
 fn sweep(paths: Vec<std::path::PathBuf>) -> usize {

@@ -4650,3 +4650,131 @@ fn the_unary_expressions_of_the_corpus_read_their_operator_and_operand() {
         )
     );
 }
+
+/// A classification expression read: its operand as written (`None` when there is none),
+/// its operator's kind, its type member's kind and text, and whether it has its result.
+type ClassificationRead = (Option<String>, SyntaxKind, SyntaxKind, String, bool);
+
+/// Every `ClassificationExpression` under `root`, in preorder, read.
+fn classifications_in(root: &SyntaxNode) -> Vec<ClassificationRead> {
+    let text = |node: &SyntaxNode| node.text().to_string();
+    root.descendants()
+        .filter_map(sv2_ast::ClassificationExpression::cast)
+        .map(|expression| {
+            let member = expression.type_member();
+            (
+                expression.operand().as_ref().map(text),
+                expression
+                    .operator()
+                    .map_or(SyntaxKind::Error, |operator| operator.kind()),
+                member.as_ref().map_or(SyntaxKind::Error, SyntaxNode::kind),
+                member.as_ref().map(text).unwrap_or_default(),
+                expression.result().is_some(),
+            )
+        })
+        .collect()
+}
+
+const CLASSIFICATIONS_KERML: &str =
+    "vendor/corpus/kerml/src/examples/Simple Tests/Classifications.kerml";
+
+/// `Classifications.kerml` and `Filtering.kerml`, read for their classification
+/// expressions:
+///
+/// ```text
+///   Classifications.kerml line  4:  y = x istype T or x hastype z;
+///                         line  6:  a = x as T;
+///   Filtering.kerml       line 26:  filter (as Annotations::ApprovalAnnotation).approved and
+///                         line 27:         (as Annotations::ApprovalAnnotation).level > 1;
+///                         line 34:  private import DesignModel::**[@Structure]
+///                         line 35:      [(as Annotations::ApprovalAnnotation).approved and
+///                         line 36:       (as Annotations::ApprovalAnnotation).level > 1];
+/// ```
+///
+/// `ClassificationExpression = ArgumentMember? (ClassificationTestOperator
+/// TypeReferenceMember | CastOperator TypeResultMember) EmptyResultMember` (`KerML`
+/// 8.2.5.8.1). The first file writes the three infix spellings with a left operand, each
+/// binding tighter than `or` (`docs/operator-precedence.toml`), so each takes `x` alone;
+/// its line 7 `meta` is a `MetaclassificationExpression`, which this view does not cast.
+/// The second writes the forms with no left operand, `as` four times and `@` once, each
+/// test owning a `TypeReferenceMember` and each cast a `TypeResultMember`.
+#[test]
+fn the_classification_expressions_of_the_corpus_read_operand_operator_and_type() {
+    let test = |operand: Option<&str>, operator: SyntaxKind, name: &str| {
+        (
+            operand.map(str::to_owned),
+            operator,
+            SyntaxKind::TypeReferenceMember,
+            name.to_owned(),
+            true,
+        )
+    };
+    let cast = |operand: Option<&str>, name: &str| {
+        (
+            operand.map(str::to_owned),
+            SyntaxKind::KwAs,
+            SyntaxKind::TypeResultMember,
+            name.to_owned(),
+            true,
+        )
+    };
+    let approval = "Annotations::ApprovalAnnotation";
+    assert_eq!(
+        (
+            classifications_in(&tree_of(CLASSIFICATIONS_KERML)),
+            classifications_in(&tree_of(FILTERING_KERML)),
+        ),
+        (
+            vec![
+                test(Some("x"), SyntaxKind::KwIstype, "T"),
+                test(Some("x"), SyntaxKind::KwHastype, "z"),
+                cast(Some("x"), "T"),
+            ],
+            vec![
+                cast(None, approval),
+                cast(None, approval),
+                test(None, SyntaxKind::At, "Structure"),
+                cast(None, approval),
+                cast(None, approval),
+            ],
+        )
+    );
+}
+
+/// A classification nested in another's left operand, hand-written because no tree in the
+/// repository nests one (pinned by `tests/corpus_counts.rs`):
+///
+/// ```text
+/// attribute x = a hastype B istype C;
+/// ```
+///
+/// The classification operators share tier 8 and group to the left
+/// (`docs/operator-precedence.toml`), so this is `(a hastype B) istype C`. The inner
+/// expression's `ArgumentMember` and `TypeReferenceMember` stand inside the outer one's
+/// left operand, before the outer one's own type member in preorder, so an accessor
+/// searching below the outer node rather than among its children would answer the inner
+/// one's. Each answers its own, the outer first.
+#[test]
+fn a_classification_nested_in_a_left_operand_lends_the_outer_nothing() {
+    let parse = trees::parsed(
+        "package P { attribute x = a hastype B istype C; }",
+        sv2_syntax::Language::SysMl,
+    );
+    assert!(parse.errors().is_empty(), "{:?}", parse.errors());
+    let test = |operand: &str, operator: SyntaxKind, name: &str| {
+        (
+            Some(operand.to_owned()),
+            operator,
+            SyntaxKind::TypeReferenceMember,
+            name.to_owned(),
+            true,
+        )
+    };
+    assert_eq!(
+        classifications_in(&parse.syntax()),
+        [
+            test("a hastype B", SyntaxKind::KwIstype, "C"),
+            test("a", SyntaxKind::KwHastype, "B"),
+        ]
+    );
+}

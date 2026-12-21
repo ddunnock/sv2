@@ -211,6 +211,22 @@ fn measure_all_trees(counts: &mut Counts) {
                         "conditional_expression: nested in a condition or then branch",
                     );
                 }
+                // classification_expression.rs: "no tree in the repository nests one" in a
+                // left operand, which is why `operand` taking the last descendant
+                // `ArgumentMember`, and `type_member` the first descendant type member,
+                // survive the sweep and a hand-written case catches them.
+                SyntaxKind::ArgumentMember
+                    if node.parent().is_some_and(|parent| {
+                        parent.kind() == SyntaxKind::ClassificationExpression
+                    }) && node
+                        .descendants()
+                        .any(|below| below.kind() == SyntaxKind::ClassificationExpression) =>
+                {
+                    bump(
+                        counts,
+                        "classification_expression: nested in a left operand",
+                    );
+                }
                 SyntaxKind::PortDefinition
                     if node
                         .ancestors()
@@ -316,6 +332,7 @@ fn the_corpus_counts_the_doc_comments_argue_from_still_hold() {
             "conditional_expression: nested in a condition or then branch",
             0,
         ),
+        ("classification_expression: nested in a left operand", 0),
         ("root_namespace: an Error member in a rejection file", 64),
     ]
     .into_iter()
