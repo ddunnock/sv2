@@ -9,11 +9,11 @@ use sv2_ast::{
     AliasMember, AstNode, AttributeDefinition, BinaryOperatorExpression, ClassificationExpression,
     ConditionalBinaryOperatorExpression, ConditionalExpression, ConjugatedPortDefinition,
     ConjugatedPortDefinitionMember, Definition, DefinitionPrefix, Dependency, ElementFilterMember,
-    EnumerationDefinition, ExtendedDefinition, Import, LibraryPackage, MemberPrefix,
-    MembershipImport, MetaclassificationExpression, MetadataDefinition, NamespaceFeatureMember,
-    NamespaceImport, NonFeatureMember, OccurrenceDefinitionPrefix, OwnedAnnotation, Package,
-    PackageMember, PortDefinition, QualifiedName, RelationshipBody, RootNamespace,
-    UnaryOperatorExpression, UseCaseDefinition,
+    EnumerationDefinition, ExtendedDefinition, ExtentExpression, Import, LibraryPackage,
+    MemberPrefix, MembershipImport, MetaclassificationExpression, MetadataDefinition,
+    NamespaceFeatureMember, NamespaceImport, NonFeatureMember, OccurrenceDefinitionPrefix,
+    OwnedAnnotation, Package, PackageMember, PortDefinition, QualifiedName, RelationshipBody,
+    RootNamespace, UnaryOperatorExpression, UseCaseDefinition,
 };
 use sv2_syntax::{Language, SyntaxKind, SyntaxNode};
 
@@ -3310,6 +3310,50 @@ fn a_metaclassification_expression_with_no_type_has_a_zero_width_type_member() {
         )
         .into_iter()
         .collect::<Vec<_>>()
+    );
+}
+
+const EXTENT_TYPE_MISSING: &str = include_str!("malformed/extent-expression/type-missing.sysml");
+
+/// `extent-expression/type-missing.sysml`: `all ;`, then a whole `all C`. The fixture's
+/// header states the recovery and cites the parser for it.
+#[test]
+fn an_extent_expression_with_no_type_has_a_zero_width_type_member() {
+    let parse = trees::parsed(EXTENT_TYPE_MISSING, Language::SysMl);
+    // 1, 2 and 3: two expressions; x's type member empty, its operator whole; y whole.
+    let read: Vec<_> = parse
+        .syntax()
+        .descendants()
+        .filter_map(ExtentExpression::cast)
+        .map(|expression| {
+            (
+                expression
+                    .operator()
+                    .map(|operator| (operator.kind(), operator.text().to_owned())),
+                expression
+                    .type_member()
+                    .map(|member| member.text().to_string()),
+            )
+        })
+        .collect();
+    let all = Some((SyntaxKind::KwAll, "all".to_owned()));
+    assert_eq!(
+        read,
+        [
+            (all.clone(), Some(String::new())),
+            (all, Some("C".to_owned())),
+        ]
+    );
+    // 2. reported once, on the `;` where the type should be.
+    assert_eq!(
+        parse
+            .errors()
+            .iter()
+            .map(|error| usize::from(error.range().start()))
+            .collect::<Vec<_>>(),
+        offset_on_line(EXTENT_TYPE_MISSING, "\tattribute x = all ;", ";")
+            .into_iter()
+            .collect::<Vec<_>>()
     );
 }
 

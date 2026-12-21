@@ -4842,3 +4842,46 @@ fn the_metaclassification_expressions_of_the_corpus_read_operand_operator_and_ty
         )
     );
 }
+
+const TRADE_OFF: &str = "vendor/corpus/sysml/src/validation/10-Analysis and Trades/\
+                         10b-Trade-off Among Alternative Configurations.sysml";
+
+/// Every `ExtentExpression` in the pinned file `relative`, in preorder: its operator's
+/// kind and its type member as written.
+fn extents_in(relative: &str) -> Vec<(SyntaxKind, String)> {
+    tree_of(relative)
+        .descendants()
+        .filter_map(sv2_ast::ExtentExpression::cast)
+        .map(|expression| {
+            (
+                expression
+                    .operator()
+                    .map_or(SyntaxKind::Error, |operator| operator.kind()),
+                expression
+                    .type_member()
+                    .map(|member| member.text().to_string())
+                    .unwrap_or_default(),
+            )
+        })
+        .collect()
+}
+
+/// The corpus's two extent expressions, one in each language:
+///
+/// ```text
+///   Classifications.kerml   line  5:  z = (all T)#(3);
+///   10b-Trade-off ... .sysml line 76:  subject : Engine[1..*] = all engineChoice;
+/// ```
+///
+/// `ExtentExpression = 'all' TypeReferenceMember` (`KerML` 8.2.5.8.1): the operator, then
+/// the type named after it, and no result member.
+#[test]
+fn the_extent_expressions_of_the_corpus_read_their_type() {
+    assert_eq!(
+        (extents_in(CLASSIFICATIONS_KERML), extents_in(TRADE_OFF)),
+        (
+            vec![(SyntaxKind::KwAll, "T".to_owned())],
+            vec![(SyntaxKind::KwAll, "engineChoice".to_owned())],
+        )
+    );
+}

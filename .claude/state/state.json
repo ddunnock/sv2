@@ -1,7 +1,7 @@
 {
   "schema_version": 2,
   "generated": {
-    "regenerated_utc": "2026-12-21T20:41:09Z",
+    "regenerated_utc": "2026-12-21T20:43:35Z",
     "gates": {
       "vendor": "pass",
       "namespace": "pass",
@@ -27,16 +27,16 @@
     },
     "ast_coverage": {
       "declared": 463,
-      "implemented": 54,
-      "unimplemented": 409,
+      "implemented": 55,
+      "unimplemented": 408,
       "absent": 0,
       "unproved": 0,
       "unswept": 0,
       "stray": 0,
-      "percent": 11.7
+      "percent": 11.9
     },
     "tests": {
-      "unit": 923,
+      "unit": 925,
       "snapshots": 8,
       "corpus_files": 311,
       "negative_cases": 299,
@@ -50,14 +50,14 @@
       "vendor_total": 332
     },
     "commits": [
+      "082be19 Merge ast-metaclassification-expression",
+      "fc2b33d Add the MetaclassificationExpression accessor",
       "4173c48 Merge ast-classification-expression",
       "7880a58 Add the ClassificationExpression accessor",
       "911c2a2 Merge ast-unary-operator-expression",
       "4b23cdb Add the UnaryOperatorExpression accessor",
       "11f6d35 Merge close-session-2026-12-21-2",
-      "0d5413f Close the session: 48 to 51 of 463, UnaryOperatorExpression next",
-      "b0fcdcd Merge ast-binary-operator-expression",
-      "5482f8a Add the BinaryOperatorExpression accessor"
+      "0d5413f Close the session: 48 to 51 of 463, UnaryOperatorExpression next"
     ]
   },
   "authored": {
