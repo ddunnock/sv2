@@ -14,7 +14,7 @@ use sv2_ast::{
     MetaclassificationExpression, MetadataDefinition, NamespaceFeatureMember, NamespaceImport,
     NonFeatureMember, OccurrenceDefinitionPrefix, OwnedAnnotation, Package, PackageBody,
     PackageDeclaration, PackageMember, PortDefinition, QualifiedName, RelationshipBody,
-    RootNamespace, UnaryOperatorExpression, UseCaseDefinition,
+    RootNamespace, Step, UnaryOperatorExpression, UseCaseDefinition,
 };
 use sv2_syntax::{Language, SyntaxKind, SyntaxNode, SyntaxToken};
 
@@ -5012,5 +5012,75 @@ fn a_feature_with_no_body_keeps_a_zero_width_body_and_the_next_feature_is_whole(
             .map(|body| body.members().count()),
         Some(2),
         "both features are still members of the package body"
+    );
+}
+
+/// `step/value-expression-missing.kerml`: `step s : B =;`, then `step t : B;`. The header
+/// states what it pins and where the outcome comes from.
+#[test]
+fn a_step_whose_value_has_no_expression_keeps_the_equals_and_its_body() {
+    let source = include_str!("malformed/step/value-expression-missing.kerml");
+    let parse = trees::parsed(source, Language::KerMl);
+    let root = parse.syntax();
+
+    // 1, 2a and 3. two steps: the first's value part is the `=` alone, the second has none,
+    // and both keep their declarations and `;` bodies.
+    let text = |node: Option<SyntaxNode>| node.map(|n| n.text().to_string());
+    let steps: Vec<Step> = root.descendants().filter_map(Step::cast).collect();
+    let read: Vec<[Option<String>; 3]> = steps
+        .iter()
+        .map(|step| {
+            [
+                text(step.declaration()),
+                text(step.value_part()),
+                text(step.body()),
+            ]
+        })
+        .collect();
+    let row = |name: &str, value: Option<&str>| {
+        [
+            Some(name.to_owned()),
+            value.map(str::to_owned),
+            Some(";".to_owned()),
+        ]
+    };
+    assert_eq!(
+        read,
+        [row("s : B", Some("=")), row("t : B", None)],
+        "the first value part is the `=` alone; the second step is whole"
+    );
+
+    // 2b. nothing beneath that value part is an expression: its one node is the
+    // FeatureValue, holding the `=` token and no node.
+    let below: Vec<SyntaxKind> = steps
+        .first()
+        .and_then(Step::value_part)
+        .map(|value| {
+            value
+                .descendants()
+                .skip(1)
+                .map(|node| node.kind())
+                .collect()
+        })
+        .unwrap_or_default();
+    assert_eq!(
+        below,
+        [SyntaxKind::FeatureValue],
+        "the value part holds a FeatureValue and no expression"
+    );
+
+    // 2c. reported, once, at the `;` after the `=`.
+    let semicolon = source
+        .find("\tstep s : B =;")
+        .map(|line| line + "\tstep s : B =".len())
+        .unwrap_or_default();
+    assert_eq!(
+        error_ranges(&parse)
+            .iter()
+            .map(|range| usize::from(range.start()))
+            .collect::<Vec<_>>(),
+        [semicolon],
+        "one diagnostic, at the `;` where the expression was expected: {:?}",
+        parse.errors()
     );
 }

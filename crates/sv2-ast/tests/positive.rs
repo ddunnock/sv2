@@ -5408,3 +5408,110 @@ fn the_features_of_features_kerml_carry_their_value_between_declaration_and_body
         "each value is `= <expression>`, between the declaration and the `;`"
     );
 }
+
+/// Two steps written by hand, because no tree in the repository writes a step with a value
+/// part or one whose prefix holds a cross feature (both pinned by `tests/corpus_counts.rs`):
+///
+/// ```text
+///   end x[1] step s : B;
+///   step t : B = x.{in y; y};
+/// ```
+///
+/// `Step = FeaturePrefix 'step' FeatureDeclaration ValuePart? TypeBody` (`KerML`
+/// 8.2.5.6.2), and `FeaturePrefix = EndFeaturePrefix OwnedCrossFeatureMember? | ...`
+/// (8.2.4.3.1). So `s`'s prefix is `end x[1]`, holding a cross feature whose declaration
+/// `x[1]` is the prefix's, not the step's. `t`'s value is a `CollectExpression` (8.2.5.8.2)
+/// whose `ExpressionBody` (8.2.5.8.3) owns the feature `in y;`, which ends in a `TypeBody`
+/// of its own (8.2.4.3.1): the step's body is the `;` after the value, not that one.
+#[test]
+fn a_step_answers_its_own_declaration_value_and_body_not_those_nested_in_them() {
+    let root = trees::tree(
+        "behavior P { end x[1] step s : B; step t : B = x.{in y; y}; }",
+        sv2_syntax::Language::KerMl,
+    );
+    let text = |node: Option<SyntaxNode>| node.map(|n| n.text().to_string()).unwrap_or_default();
+    let read: Vec<(String, String, String, String, String)> = root
+        .descendants()
+        .filter_map(sv2_ast::Step::cast)
+        .map(|step| {
+            (
+                text(step.prefix()),
+                step.step_keyword()
+                    .map(|keyword| keyword.text().to_owned())
+                    .unwrap_or_default(),
+                text(step.declaration()),
+                text(step.value_part()),
+                text(step.body()),
+            )
+        })
+        .collect();
+    let row = |prefix: &str, name: &str, value: &str| {
+        (
+            prefix.to_owned(),
+            "step".to_owned(),
+            name.to_owned(),
+            value.to_owned(),
+            ";".to_owned(),
+        )
+    };
+    assert_eq!(
+        read,
+        [
+            row("end x[1]", "s : B", ""),
+            row("", "t : B", "= x.{in y; y}"),
+        ],
+        "each step's declaration, value and body are its own"
+    );
+    // `in y;` ends in a `;` body too, so text cannot tell the two bodies apart. The
+    // clause puts the TypeBody last, so the step's body is the step's last child.
+    for step in root.descendants().filter_map(sv2_ast::Step::cast) {
+        assert_eq!(
+            step.body(),
+            step.syntax().last_child(),
+            "the body is the step's own, at {:?}",
+            step.syntax().text_range()
+        );
+    }
+}
+
+/// `TakePicture.kerml` writes its two steps in the plainest form:
+///
+/// ```text
+///   line 11:  step step1: Focus[1];
+///   line 12:  step step2: Shoot[1];
+/// ```
+///
+/// `Step = FeaturePrefix 'step' FeatureDeclaration ValuePart? TypeBody` (`KerML`
+/// 8.2.5.6.2): an empty prefix, the keyword, the declaration, no value and a `;`.
+#[test]
+fn the_steps_of_take_picture_are_a_keyword_a_declaration_and_a_semicolon() {
+    let root = tree_of("vendor/corpus/kerml/src/examples/Behavior Examples/TakePicture.kerml");
+    let text = |node: Option<SyntaxNode>| node.map(|n| n.text().to_string());
+    let read: Vec<[Option<String>; 5]> = root
+        .descendants()
+        .filter_map(sv2_ast::Step::cast)
+        .map(|step| {
+            [
+                text(step.prefix()),
+                step.step_keyword().map(|keyword| keyword.text().to_owned()),
+                text(step.declaration()),
+                text(step.value_part()),
+                text(step.body()),
+            ]
+        })
+        .collect();
+    let row = |name: &str| {
+        [
+            Some(String::new()),
+            Some("step".to_owned()),
+            Some(name.to_owned()),
+            None,
+            Some(";".to_owned()),
+        ]
+    };
+    assert_eq!(
+        read,
+        [row("step1: Focus[1]"), row("step2: Shoot[1]")],
+        "two steps, each `step <declaration>;`"
+    );
+}

@@ -16,7 +16,7 @@ use sv2_ast::{
     Identification, Import, ImportDeclaration, LibraryPackage, MemberPrefix, MembershipImport,
     MetaclassificationExpression, MetadataDefinition, NamespaceFeatureMember, NamespaceImport,
     NonFeatureMember, OccurrenceDefinitionPrefix, OwnedAnnotation, Package, PackageBody,
-    PackageDeclaration, PackageMember, QualifiedName, RelationshipBody, RootNamespace,
+    PackageDeclaration, PackageMember, QualifiedName, RelationshipBody, RootNamespace, Step,
     UnaryOperatorExpression, UseCaseDefinition, VisibilityIndicator,
 };
 use sv2_syntax::{SyntaxElement, SyntaxKind, SyntaxNode, SyntaxToken};
@@ -4785,6 +4785,107 @@ fn assert_feature_accessor(node: &SyntaxNode) {
     );
 }
 
+/// The slots of one `Step`, re-derived from its children in order (`KerML` 8.2.5.6.2):
+/// `FeaturePrefix 'step' FeatureDeclaration? ValuePart? TypeBody`, trivia skipped, the
+/// declaration optional by deviation `Step`. Panics, naming the node, on any other shape.
+#[expect(
+    clippy::type_complexity,
+    reason = "test support only; one tuple per slot reads plainer than a struct used once"
+)]
+fn step_slots(
+    node: &SyntaxNode,
+) -> (
+    Option<SyntaxNode>,
+    Option<SyntaxToken>,
+    Option<SyntaxNode>,
+    Option<SyntaxNode>,
+    Option<SyntaxNode>,
+) {
+    let mut rest = node
+        .children_with_tokens()
+        .filter(|element| !sv2_syntax::is_trivia(element.kind()))
+        .peekable();
+    let mut take = |kind: SyntaxKind| rest.next_if(|element| element.kind() == kind);
+    let prefix = take(SyntaxKind::FeaturePrefix).and_then(SyntaxElement::into_node);
+    let keyword = take(SyntaxKind::KwStep).and_then(SyntaxElement::into_token);
+    let declaration = take(SyntaxKind::FeatureDeclaration).and_then(SyntaxElement::into_node);
+    let value = take(SyntaxKind::ValuePart).and_then(SyntaxElement::into_node);
+    let body = take(SyntaxKind::TypeBody).and_then(SyntaxElement::into_node);
+    let left: Vec<SyntaxKind> = rest.map(|element| element.kind()).collect();
+    assert!(
+        prefix.is_some() && body.is_some() && left.is_empty(),
+        "a step is a prefix, `step`, a declaration, a value and a body, at {:?}; left \
+         over: {left:?}",
+        node.text_range()
+    );
+    // The prefix holds no `step` keyword. `FeaturePrefix` is `EndFeaturePrefix
+    // OwnedCrossFeatureMember? | BasicFeaturePrefix`, then `#` metadata (8.2.4.3.1); a
+    // cross feature is a basic prefix and a declaration, and a multiplicity bound is a
+    // literal or a reference (8.2.5.11), so nothing in it can write a step. This makes
+    // `step_keyword()` reading descendant tokens equivalent: the prefix is the only slot
+    // before the keyword in preorder. Only the prefix is scanned.
+    assert!(
+        !prefix.iter().any(|prefix| {
+            prefix
+                .descendants_with_tokens()
+                .any(|element| element.kind() == SyntaxKind::KwStep)
+        }),
+        "a step's prefix holds a `step` keyword, at {:?}",
+        node.text_range()
+    );
+    (prefix, keyword, declaration, value, body)
+}
+
+/// What `Step` must satisfy at every node, whatever the tree (`KerML` 8.2.5.6.2). Every
+/// slot is raw, having no view yet, and the keyword is a token.
+fn assert_step_accessor(node: &SyntaxNode) {
+    let is_step = node.kind() == SyntaxKind::Step;
+    let cast = Step::cast(node.clone());
+    assert_eq!(
+        cast.is_some(),
+        is_step,
+        "Step::cast disagreed with node.kind() at {:?} {:?}",
+        node.kind(),
+        node.text_range()
+    );
+    let Some(step) = cast else {
+        return;
+    };
+
+    // (a) round trip.
+    assert_eq!(
+        step.syntax(),
+        node,
+        "Step::syntax did not return the node it was cast from, at {:?}",
+        node.text_range()
+    );
+
+    // (b) the shape, and (c) the differential: each accessor returns exactly the slot
+    // re-derived by position.
+    let read = || {
+        (
+            step.prefix(),
+            step.step_keyword(),
+            step.declaration(),
+            step.value_part(),
+            step.body(),
+        )
+    };
+    assert_eq!(
+        read(),
+        step_slots(node),
+        "a Step accessor disagrees with the slot written, at {:?}",
+        node.text_range()
+    );
+
+    // (d) idempotent.
+    assert_eq!(
+        read(),
+        read(),
+        "a Step accessor disagreed with itself between two calls"
+    );
+}
+
 /// Every per-kind assertion for the namespace layer: the root, members, imports, names and annotations, at one node.
 fn assert_namespace_layer_accessors(node: &SyntaxNode) {
     assert_root_namespace_accessor(node);
@@ -4849,6 +4950,7 @@ fn assert_definition_layer_accessors(node: &SyntaxNode) {
 /// (`KerML` 8.2.4-8.2.5), at one node.
 fn assert_core_layer_accessors(node: &SyntaxNode) {
     assert_feature_accessor(node);
+    assert_step_accessor(node);
 }
 
 /// Every per-kind assertion for the expression layer (`KerML` 8.2.5.8), at one node.
