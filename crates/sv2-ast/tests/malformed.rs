@@ -6,7 +6,7 @@ mod simple_definitions;
 mod trees;
 
 use sv2_ast::{
-    AliasMember, AstNode, AttributeDefinition, ConjugatedPortDefinition,
+    AliasMember, AstNode, AttributeDefinition, ConditionalExpression, ConjugatedPortDefinition,
     ConjugatedPortDefinitionMember, Definition, DefinitionPrefix, Dependency, ElementFilterMember,
     EnumerationDefinition, ExtendedDefinition, Import, LibraryPackage, MemberPrefix,
     MembershipImport, MetadataDefinition, NamespaceFeatureMember, NamespaceImport,
@@ -2912,6 +2912,167 @@ fn a_port_definition_naming_nothing_still_owns_its_conjugate_member() {
 
     // 3. the neighbours: the Error holding A owns no member, and B answers its own.
     assert_conjugate_member_neighbours(broken, ports.get(1));
+}
+
+/// A conditional expression read: its `if`, condition, `?`, then branch, `else` and else
+/// branch as written, and whether it has its result member.
+type ConditionalRead = (
+    Option<String>,
+    Option<String>,
+    Option<String>,
+    Option<String>,
+    Option<String>,
+    Option<String>,
+    bool,
+);
+
+/// Every `ConditionalExpression` in `source`, read, with the start of each diagnostic.
+fn conditionals_and_errors(source: &str) -> (Vec<ConditionalRead>, Vec<usize>) {
+    let parse = trees::parsed(source, Language::SysMl);
+    let token = |token: Option<sv2_syntax::SyntaxToken>| token.map(|token| token.text().to_owned());
+    let text = |node: Option<SyntaxNode>| node.map(|node| node.text().to_string());
+    let read = parse
+        .syntax()
+        .descendants()
+        .filter_map(ConditionalExpression::cast)
+        .map(|conditional| {
+            (
+                token(conditional.if_keyword()),
+                text(conditional.condition()),
+                token(conditional.question_token()),
+                text(conditional.then_branch()),
+                token(conditional.else_keyword()),
+                text(conditional.else_branch()),
+                conditional.result().is_some(),
+            )
+        })
+        .collect();
+    let errors = parse
+        .errors()
+        .iter()
+        .map(|error| usize::from(error.range().start()))
+        .collect();
+    (read, errors)
+}
+
+/// A whole conditional, as `conditionals_and_errors` reads it.
+fn whole_conditional(condition: &str, then: &str, otherwise: &str) -> ConditionalRead {
+    (
+        Some("if".to_owned()),
+        Some(condition.to_owned()),
+        Some("?".to_owned()),
+        Some(then.to_owned()),
+        Some("else".to_owned()),
+        Some(otherwise.to_owned()),
+        true,
+    )
+}
+
+/// Where `marker` begins on the line `line` of `source`, the line found whole so that the
+/// fixture's header comment cannot match it.
+fn offset_on_line(source: &str, line: &str, marker: &str) -> Option<usize> {
+    let at = source.find(line)?;
+    line.find(marker).map(|within| at + within)
+}
+
+const CONDITIONAL_ELSE_MISSING: &str =
+    include_str!("malformed/conditional-expression/else-missing.sysml");
+
+/// `conditional-expression/else-missing.sysml`: `if a ? b;`, then a whole conditional. The
+/// fixture's header states the recovery and cites the parser for it.
+#[test]
+fn a_conditional_with_no_else_has_a_zero_width_else_branch() {
+    let (read, errors) = conditionals_and_errors(CONDITIONAL_ELSE_MISSING);
+    // 1, 2 and 3: two conditionals; x's `else` absent and its else branch empty, the rest
+    // of x whole; y whole.
+    assert_eq!(
+        read,
+        [
+            (
+                Some("if".to_owned()),
+                Some("a".to_owned()),
+                Some("?".to_owned()),
+                Some("b".to_owned()),
+                None,
+                Some(String::new()),
+                true,
+            ),
+            whole_conditional("c", "d", "e"),
+        ]
+    );
+    // 2. reported once, on the `;` where the `else` should be.
+    assert_eq!(
+        errors,
+        offset_on_line(CONDITIONAL_ELSE_MISSING, "\tattribute x = if a ? b;", ";")
+            .into_iter()
+            .collect::<Vec<_>>()
+    );
+}
+
+const CONDITIONAL_QUESTION_MISSING: &str =
+    include_str!("malformed/conditional-expression/question-missing.sysml");
+
+/// `conditional-expression/question-missing.sysml`: `if a b else c`, then a whole
+/// conditional. The fixture's header states the recovery and cites the parser for it.
+#[test]
+fn a_conditional_with_no_question_mark_keeps_its_condition_and_branches_apart() {
+    let (read, errors) = conditionals_and_errors(CONDITIONAL_QUESTION_MISSING);
+    // 1, 2 and 3: x's `?` absent, its condition not swallowing the branch; y whole.
+    assert_eq!(
+        read,
+        [
+            (
+                Some("if".to_owned()),
+                Some("a".to_owned()),
+                None,
+                Some("b".to_owned()),
+                Some("else".to_owned()),
+                Some("c".to_owned()),
+                true,
+            ),
+            whole_conditional("d", "e", "f"),
+        ]
+    );
+    // 2. reported once, on the `b` where the `?` should be.
+    assert_eq!(
+        errors,
+        offset_on_line(
+            CONDITIONAL_QUESTION_MISSING,
+            "\tattribute x = if a b else c;",
+            "b else"
+        )
+        .into_iter()
+        .collect::<Vec<_>>()
+    );
+}
+
+const CONDITIONAL_CONDITION_MISSING: &str =
+    include_str!("malformed/conditional-expression/condition-missing.sysml");
+
+/// `conditional-expression/condition-missing.sysml`: `if ? b else c`, then a whole
+/// conditional. The fixture's header states the recovery and cites the parser for it.
+#[test]
+fn a_conditional_with_no_condition_has_a_zero_width_condition() {
+    let (read, errors) = conditionals_and_errors(CONDITIONAL_CONDITION_MISSING);
+    // 1, 2 and 3: x's condition empty, the `?` not taken into it; y whole.
+    assert_eq!(
+        read,
+        [
+            whole_conditional("", "b", "c"),
+            whole_conditional("d", "e", "f"),
+        ]
+    );
+    // 2. reported once, on the `?` where the condition should be.
+    assert_eq!(
+        errors,
+        offset_on_line(
+            CONDITIONAL_CONDITION_MISSING,
+            "\tattribute x = if ? b else c;",
+            "?"
+        )
+        .into_iter()
+        .collect::<Vec<_>>()
+    );
 }
 
 const INDIVIDUAL_BEFORE_ATTRIBUTE: &str =

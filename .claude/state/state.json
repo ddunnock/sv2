@@ -1,7 +1,7 @@
 {
   "schema_version": 2,
   "generated": {
-    "regenerated_utc": "2026-12-21T17:59:55Z",
+    "regenerated_utc": "2026-12-21T18:06:35Z",
     "gates": {
       "vendor": "pass",
       "namespace": "pass",
@@ -27,16 +27,16 @@
     },
     "ast_coverage": {
       "declared": 463,
-      "implemented": 48,
-      "unimplemented": 415,
+      "implemented": 49,
+      "unimplemented": 414,
       "absent": 0,
       "unproved": 0,
       "unswept": 0,
       "stray": 0,
-      "percent": 10.4
+      "percent": 10.6
     },
     "tests": {
-      "unit": 907,
+      "unit": 912,
       "snapshots": 8,
       "corpus_files": 311,
       "negative_cases": 299,
@@ -50,14 +50,14 @@
       "vendor_total": 332
     },
     "commits": [
+      "d74ec1b Merge close-session-2026-12-21",
+      "2eb2b9f Close the session: 45 to 48 of 463, ConditionalExpression next",
       "1ee1e1a Merge ast-conjugated-port-definition-member",
       "f392880 Add the ConjugatedPortDefinitionMember accessor, and PortDefinition's",
       "6ba5dad Merge ast-conjugated-port-definition",
       "5e48c28 Add the ConjugatedPortDefinition accessor",
       "70b3b2e Merge ast-interface-definition",
-      "b0687ee Add the InterfaceDefinition accessor",
-      "8b5e491 Merge ast-extended-definition",
-      "d1228bc Add the ExtendedDefinition accessor"
+      "b0687ee Add the InterfaceDefinition accessor"
     ]
   },
   "authored": {

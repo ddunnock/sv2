@@ -9,12 +9,12 @@ mod simple_definitions;
 mod trees;
 
 use sv2_ast::{
-    AliasMember, AstNode, ConjugatedPortDefinition, ConjugatedPortDefinitionMember, Definition,
-    DefinitionPrefix, Dependency, ElementFilterMember, EnumerationDefinition, ExtendedDefinition,
-    Import, ImportDeclaration, LibraryPackage, MemberPrefix, MembershipImport, MetadataDefinition,
-    NamespaceFeatureMember, NamespaceImport, NonFeatureMember, OccurrenceDefinitionPrefix,
-    OwnedAnnotation, Package, PackageMember, QualifiedName, RelationshipBody, RootNamespace,
-    UseCaseDefinition, VisibilityIndicator,
+    AliasMember, AstNode, ConditionalExpression, ConjugatedPortDefinition,
+    ConjugatedPortDefinitionMember, Definition, DefinitionPrefix, Dependency, ElementFilterMember,
+    EnumerationDefinition, ExtendedDefinition, Import, ImportDeclaration, LibraryPackage,
+    MemberPrefix, MembershipImport, MetadataDefinition, NamespaceFeatureMember, NamespaceImport,
+    NonFeatureMember, OccurrenceDefinitionPrefix, OwnedAnnotation, Package, PackageMember,
+    QualifiedName, RelationshipBody, RootNamespace, UseCaseDefinition, VisibilityIndicator,
 };
 use sv2_syntax::{SyntaxElement, SyntaxKind, SyntaxNode, SyntaxToken};
 
@@ -2521,6 +2521,108 @@ fn assert_conjugated_port_definition_member_accessor(node: &SyntaxNode) {
     );
 }
 
+/// What `ConditionalExpression`'s accessors answer, or what its elements say they should.
+#[derive(Debug, PartialEq)]
+struct ConditionalShape {
+    if_keyword: Option<SyntaxToken>,
+    condition: Option<SyntaxNode>,
+    question: Option<SyntaxToken>,
+    then_branch: Option<SyntaxNode>,
+    else_keyword: Option<SyntaxToken>,
+    else_branch: Option<SyntaxNode>,
+    result: Option<SyntaxNode>,
+}
+
+/// The elements of a `ConditionalExpression`, asserted to be exactly the production's:
+///
+/// ```text
+/// 'if' ArgumentMember '?' ArgumentExpressionMember 'else' ArgumentExpressionMember
+/// EmptyResultMember
+/// ```
+///
+/// `KerML` 8.2.5.8.1, in that order, with `?` and `else` allowed to be missing:
+/// `conditional_expression` (`crates/sv2-syntax/src/parser/expression.rs`) `expect`s both
+/// and leaves a missing one out, but builds every member whatever follows, and is begun only
+/// on `if`. Nothing else but trivia. One of each, and two branches, is what makes `child`
+/// and `token` taking the last an equivalent mutation.
+fn conditional_expression_shape(node: &SyntaxNode) -> Option<ConditionalShape> {
+    let elements: Vec<SyntaxElement> = node
+        .children_with_tokens()
+        .filter(|element| !sv2_syntax::is_trivia(element.kind()))
+        .collect();
+    let mut rest = elements.as_slice();
+    let mut take = |kind: SyntaxKind| match rest.split_first() {
+        Some((first, after)) if first.kind() == kind => {
+            rest = after;
+            Some(first.clone())
+        }
+        _ => None,
+    };
+    let if_keyword = take(SyntaxKind::KwIf)?.into_token();
+    let condition = take(SyntaxKind::ArgumentMember)?.into_node();
+    let question = take(SyntaxKind::Question).and_then(SyntaxElement::into_token);
+    let then_branch = take(SyntaxKind::ArgumentExpressionMember)?.into_node();
+    let else_keyword = take(SyntaxKind::KwElse).and_then(SyntaxElement::into_token);
+    let else_branch = take(SyntaxKind::ArgumentExpressionMember)?.into_node();
+    let result = take(SyntaxKind::EmptyResultMember)?.into_node();
+    rest.is_empty().then_some(ConditionalShape {
+        if_keyword,
+        condition,
+        question,
+        then_branch,
+        else_keyword,
+        else_branch,
+        result,
+    })
+}
+
+/// What `ConditionalExpression` must satisfy at every node, whatever the tree: the cast
+/// contract, and the differential against the node's own elements, which the shape above
+/// also asserts are exactly the production's. The members are raw (no views yet); the
+/// keywords and `?` are the node's own tokens.
+fn assert_conditional_expression_accessor(node: &SyntaxNode) {
+    let view = ConditionalExpression::cast(node.clone());
+    assert_eq!(
+        view.is_some(),
+        node.kind() == SyntaxKind::ConditionalExpression,
+        "ConditionalExpression::cast disagreed with node.kind() at {:?} {:?}",
+        node.kind(),
+        node.text_range()
+    );
+    let Some(view) = view else {
+        return;
+    };
+    assert_eq!(
+        view.syntax(),
+        node,
+        "ConditionalExpression::syntax did not return the node it was cast from, at {:?}",
+        node.text_range()
+    );
+    let expected = conditional_expression_shape(node);
+    assert!(
+        expected.is_some(),
+        "a ConditionalExpression's elements are not the production's, at {:?}: {:?}",
+        node.text_range(),
+        node.children_with_tokens()
+            .map(|element| element.kind())
+            .collect::<Vec<_>>()
+    );
+    assert_eq!(
+        Some(ConditionalShape {
+            if_keyword: view.if_keyword(),
+            condition: view.condition(),
+            question: view.question_token(),
+            then_branch: view.then_branch(),
+            else_keyword: view.else_keyword(),
+            else_branch: view.else_branch(),
+            result: view.result(),
+        }),
+        expected,
+        "a ConditionalExpression accessor disagrees with the node's own elements, at {:?}",
+        node.text_range()
+    );
+}
+
 /// What `ViewpointDefinition` must satisfy at every node, whatever the tree.
 fn assert_viewpoint_definition_accessor(node: &SyntaxNode) {
     assert_simple_definition(node, &simple_definitions::VIEWPOINT);
@@ -3637,6 +3739,67 @@ fn assert_simple_definition_slots(
     );
 }
 
+/// Every per-kind assertion for the namespace layer: the root, members, imports, names and annotations, at one node.
+fn assert_namespace_layer_accessors(node: &SyntaxNode) {
+    assert_root_namespace_accessor(node);
+    assert_import_accessor(node);
+    assert_package_member_accessor(node);
+    assert_alias_member_accessor(node);
+    assert_member_prefix_accessor(node);
+    assert_element_filter_member_accessor(node);
+    assert_qualified_name_accessor(node);
+    assert_visibility_indicator_accessor(node);
+    assert_import_declaration_accessor(node);
+    assert_relationship_body_accessor(node);
+    assert_namespace_feature_member_accessor(node);
+    assert_non_feature_member_accessor(node);
+    assert_package_accessor(node);
+    assert_library_package_accessor(node);
+    assert_membership_import_accessor(node);
+    assert_namespace_import_accessor(node);
+    assert_owned_annotation_accessor(node);
+}
+
+/// Every per-kind assertion for the definitions, their prefixes, and the nodes they own, at one node.
+fn assert_definition_layer_accessors(node: &SyntaxNode) {
+    assert_occurrence_definition_prefix_accessor(node);
+    assert_definition_prefix_accessor(node);
+    assert_definition_accessor(node);
+    assert_part_definition_accessor(node);
+    assert_attribute_definition_accessor(node);
+    assert_occurrence_definition_accessor(node);
+    assert_item_definition_accessor(node);
+    assert_connection_definition_accessor(node);
+    assert_flow_definition_accessor(node);
+    assert_allocation_definition_accessor(node);
+    assert_rendering_definition_accessor(node);
+    assert_port_definition_accessor(node);
+    assert_individual_definition_accessor(node);
+    assert_requirement_definition_accessor(node);
+    assert_concern_definition_accessor(node);
+    assert_view_definition_accessor(node);
+    assert_viewpoint_definition_accessor(node);
+    assert_constraint_definition_accessor(node);
+    assert_calculation_definition_accessor(node);
+    assert_action_definition_accessor(node);
+    assert_analysis_case_definition_accessor(node);
+    assert_verification_case_definition_accessor(node);
+    assert_use_case_definition_accessor(node);
+    assert_enumeration_definition_accessor(node);
+    assert_dependency_accessor(node);
+    assert_state_definition_accessor(node);
+    assert_metadata_definition_accessor(node);
+    assert_extended_definition_accessor(node);
+    assert_interface_definition_accessor(node);
+    assert_conjugated_port_definition_accessor(node);
+    assert_conjugated_port_definition_member_accessor(node);
+}
+
+/// Every per-kind assertion for the expression layer (`KerML` 8.2.5.8), at one node.
+fn assert_expression_layer_accessors(node: &SyntaxNode) {
+    assert_conditional_expression_accessor(node);
+}
+
 fn sweep(paths: Vec<std::path::PathBuf>) -> usize {
     let mut visited = 0;
     for path in paths {
@@ -3646,54 +3809,9 @@ fn sweep(paths: Vec<std::path::PathBuf>) -> usize {
         let root = trees::tree(&source, trees::language_of(&path));
         for node in root.descendants() {
             assert_node_invariants(&node);
-            assert_root_namespace_accessor(&node);
-            assert_import_accessor(&node);
-            assert_package_member_accessor(&node);
-            assert_alias_member_accessor(&node);
-            assert_member_prefix_accessor(&node);
-            assert_element_filter_member_accessor(&node);
-            assert_qualified_name_accessor(&node);
-            assert_visibility_indicator_accessor(&node);
-            assert_import_declaration_accessor(&node);
-            assert_relationship_body_accessor(&node);
-            assert_namespace_feature_member_accessor(&node);
-            assert_non_feature_member_accessor(&node);
-            assert_package_accessor(&node);
-            assert_library_package_accessor(&node);
-            assert_membership_import_accessor(&node);
-            assert_namespace_import_accessor(&node);
-            assert_owned_annotation_accessor(&node);
-            assert_occurrence_definition_prefix_accessor(&node);
-            assert_definition_prefix_accessor(&node);
-            assert_definition_accessor(&node);
-            assert_part_definition_accessor(&node);
-            assert_attribute_definition_accessor(&node);
-            assert_occurrence_definition_accessor(&node);
-            assert_item_definition_accessor(&node);
-            assert_connection_definition_accessor(&node);
-            assert_flow_definition_accessor(&node);
-            assert_allocation_definition_accessor(&node);
-            assert_rendering_definition_accessor(&node);
-            assert_port_definition_accessor(&node);
-            assert_individual_definition_accessor(&node);
-            assert_requirement_definition_accessor(&node);
-            assert_concern_definition_accessor(&node);
-            assert_view_definition_accessor(&node);
-            assert_viewpoint_definition_accessor(&node);
-            assert_constraint_definition_accessor(&node);
-            assert_calculation_definition_accessor(&node);
-            assert_action_definition_accessor(&node);
-            assert_analysis_case_definition_accessor(&node);
-            assert_verification_case_definition_accessor(&node);
-            assert_use_case_definition_accessor(&node);
-            assert_enumeration_definition_accessor(&node);
-            assert_dependency_accessor(&node);
-            assert_state_definition_accessor(&node);
-            assert_metadata_definition_accessor(&node);
-            assert_extended_definition_accessor(&node);
-            assert_interface_definition_accessor(&node);
-            assert_conjugated_port_definition_accessor(&node);
-            assert_conjugated_port_definition_member_accessor(&node);
+            assert_namespace_layer_accessors(&node);
+            assert_definition_layer_accessors(&node);
+            assert_expression_layer_accessors(&node);
             visited += 1;
         }
     }

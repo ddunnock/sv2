@@ -213,6 +213,21 @@ declaration's (the user's choice, 2026-11-01). The sweep tells the languages apa
 the node holds, never by asking the file, and the malformed cases come in pairs, one per
 language, over the same text.
 
+## The expression layer
+
+An expression's operands are members (`ArgumentMember`, `ArgumentExpressionMember`, ...)
+holding an expression of whichever kind matched, so they come back raw and the caller reads
+`kind()` (decisions `ast-expression-child`, `ast-alternative-views`). Two things make every
+expression accessor a descendants trap, and `ConditionalExpression` met both. Operands nest:
+a branch may be another conditional, so a search below the node answers an inner one's `?`
+or `else`. And every operator expression owns an `EmptyResultMember`, so a search for the
+result finds an operand's first. Read children, and where the corpus nests only on one side
+(it nests conditionals only in else branches), pin that and write the other side by hand.
+
+The tokens of an operator expression are `expect`ed, so a missing `?` or `else` is a
+missing token, but its members are built whatever follows, so a missing operand is a
+zero-width member, never an absent one. Say which in each accessor's doc.
+
 ## A corpus count in a doc comment is pinned, or it is not written
 
 A count measured with a throwaway probe is true on the day and goes stale silently when
