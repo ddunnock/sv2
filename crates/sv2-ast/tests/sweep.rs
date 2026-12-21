@@ -9,10 +9,10 @@ mod simple_definitions;
 mod trees;
 
 use sv2_ast::{
-    AliasMember, AstNode, ConditionalBinaryOperatorExpression, ConditionalExpression,
-    ConjugatedPortDefinition, ConjugatedPortDefinitionMember, Definition, DefinitionPrefix,
-    Dependency, ElementFilterMember, EnumerationDefinition, ExtendedDefinition, Import,
-    ImportDeclaration, LibraryPackage, MemberPrefix, MembershipImport, MetadataDefinition,
+    AliasMember, AstNode, BinaryOperatorExpression, ConditionalBinaryOperatorExpression,
+    ConditionalExpression, ConjugatedPortDefinition, ConjugatedPortDefinitionMember, Definition,
+    DefinitionPrefix, Dependency, ElementFilterMember, EnumerationDefinition, ExtendedDefinition,
+    Import, ImportDeclaration, LibraryPackage, MemberPrefix, MembershipImport, MetadataDefinition,
     NamespaceFeatureMember, NamespaceImport, NonFeatureMember, OccurrenceDefinitionPrefix,
     OwnedAnnotation, Package, PackageMember, QualifiedName, RelationshipBody, RootNamespace,
     UseCaseDefinition, VisibilityIndicator,
@@ -2718,6 +2718,107 @@ fn assert_conditional_binary_operator_expression_accessor(node: &SyntaxNode) {
     );
 }
 
+/// The token kinds of `BinaryOperator` (`KerML` 8.2.5.8.1), one per spelling.
+const BINARY_OPERATORS: [SyntaxKind; 19] = [
+    SyntaxKind::Pipe,
+    SyntaxKind::Amp,
+    SyntaxKind::KwXor,
+    SyntaxKind::DotDot,
+    SyntaxKind::EqEq,
+    SyntaxKind::BangEq,
+    SyntaxKind::EqEqEq,
+    SyntaxKind::BangEqEq,
+    SyntaxKind::Lt,
+    SyntaxKind::Gt,
+    SyntaxKind::LtEq,
+    SyntaxKind::GtEq,
+    SyntaxKind::Plus,
+    SyntaxKind::Minus,
+    SyntaxKind::Star,
+    SyntaxKind::Slash,
+    SyntaxKind::Percent,
+    SyntaxKind::Caret,
+    SyntaxKind::StarStar,
+];
+
+/// A `BinaryOperatorExpression`'s non-trivia elements, asserted to be exactly
+/// `ArgumentMember BinaryOperator ArgumentMember EmptyResultMember` (`KerML` 8.2.5.8.1):
+/// `infix_tail` (`crates/sv2-syntax/src/parser/expression.rs`) opens the node only on the
+/// operator, around a left operand already read, and builds the right operand's member and
+/// the result whatever follows. Exactly two operands and one of the rest is what makes the
+/// right operand taking the last, `result` taking the last, and `operator` taking the last
+/// own token, equivalent mutations.
+fn binary_operator_elements(node: &SyntaxNode) -> Vec<SyntaxElement> {
+    let elements: Vec<SyntaxElement> = node
+        .children_with_tokens()
+        .filter(|element| !sv2_syntax::is_trivia(element.kind()))
+        .collect();
+    let kinds: Vec<SyntaxKind> = elements.iter().map(SyntaxElement::kind).collect();
+    let operator = kinds.get(1).copied();
+    assert!(
+        operator.is_some_and(|operator| BINARY_OPERATORS.contains(&operator))
+            && operator.map(|operator| {
+                vec![
+                    SyntaxKind::ArgumentMember,
+                    operator,
+                    SyntaxKind::ArgumentMember,
+                    SyntaxKind::EmptyResultMember,
+                ]
+            }) == Some(kinds.clone()),
+        "a BinaryOperatorExpression's elements are not the production's, at {:?}: {kinds:?}",
+        node.text_range()
+    );
+    elements
+}
+
+/// What `BinaryOperatorExpression` must satisfy at every node, whatever the tree: the cast
+/// contract, and the differential against the node's own elements, whose shape
+/// [`binary_operator_elements`] asserts. The members are raw (no views yet); the operator is
+/// the node's own token.
+fn assert_binary_operator_expression_accessor(node: &SyntaxNode) {
+    let view = BinaryOperatorExpression::cast(node.clone());
+    assert_eq!(
+        view.is_some(),
+        node.kind() == SyntaxKind::BinaryOperatorExpression,
+        "BinaryOperatorExpression::cast disagreed with node.kind() at {:?} {:?}",
+        node.kind(),
+        node.text_range()
+    );
+    let Some(view) = view else {
+        return;
+    };
+    assert_eq!(
+        view.syntax(),
+        node,
+        "BinaryOperatorExpression::syntax did not return the node it was cast from, at {:?}",
+        node.text_range()
+    );
+    let elements = binary_operator_elements(node);
+    let node_at = |at: usize| {
+        elements
+            .get(at)
+            .and_then(|element| element.as_node().cloned())
+    };
+    assert_eq!(
+        (
+            view.left_operand(),
+            view.operator(),
+            view.right_operand(),
+            view.result(),
+        ),
+        (
+            node_at(0),
+            elements
+                .get(1)
+                .and_then(|element| element.as_token().cloned()),
+            node_at(2),
+            node_at(3),
+        ),
+        "a BinaryOperatorExpression accessor disagrees with the node's own elements, at {:?}",
+        node.text_range()
+    );
+}
+
 /// What `ViewpointDefinition` must satisfy at every node, whatever the tree.
 fn assert_viewpoint_definition_accessor(node: &SyntaxNode) {
     assert_simple_definition(node, &simple_definitions::VIEWPOINT);
@@ -3894,6 +3995,7 @@ fn assert_definition_layer_accessors(node: &SyntaxNode) {
 fn assert_expression_layer_accessors(node: &SyntaxNode) {
     assert_conditional_expression_accessor(node);
     assert_conditional_binary_operator_expression_accessor(node);
+    assert_binary_operator_expression_accessor(node);
 }
 
 fn sweep(paths: Vec<std::path::PathBuf>) -> usize {

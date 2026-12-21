@@ -6,13 +6,13 @@ mod simple_definitions;
 mod trees;
 
 use sv2_ast::{
-    AliasMember, AstNode, AttributeDefinition, ConditionalBinaryOperatorExpression,
-    ConditionalExpression, ConjugatedPortDefinition, ConjugatedPortDefinitionMember, Definition,
-    DefinitionPrefix, Dependency, ElementFilterMember, EnumerationDefinition, ExtendedDefinition,
-    Import, LibraryPackage, MemberPrefix, MembershipImport, MetadataDefinition,
-    NamespaceFeatureMember, NamespaceImport, NonFeatureMember, OccurrenceDefinitionPrefix,
-    OwnedAnnotation, Package, PackageMember, PortDefinition, QualifiedName, RelationshipBody,
-    RootNamespace, UseCaseDefinition,
+    AliasMember, AstNode, AttributeDefinition, BinaryOperatorExpression,
+    ConditionalBinaryOperatorExpression, ConditionalExpression, ConjugatedPortDefinition,
+    ConjugatedPortDefinitionMember, Definition, DefinitionPrefix, Dependency, ElementFilterMember,
+    EnumerationDefinition, ExtendedDefinition, Import, LibraryPackage, MemberPrefix,
+    MembershipImport, MetadataDefinition, NamespaceFeatureMember, NamespaceImport,
+    NonFeatureMember, OccurrenceDefinitionPrefix, OwnedAnnotation, Package, PackageMember,
+    PortDefinition, QualifiedName, RelationshipBody, RootNamespace, UseCaseDefinition,
 };
 use sv2_syntax::{Language, SyntaxKind, SyntaxNode};
 
@@ -3132,6 +3132,61 @@ fn a_conditional_binary_expression_with_no_right_operand_has_a_zero_width_one() 
         )
         .into_iter()
         .collect::<Vec<_>>()
+    );
+}
+
+const BINARY_RIGHT_MISSING: &str =
+    include_str!("malformed/binary-operator-expression/right-operand-missing.sysml");
+
+/// `binary-operator-expression/right-operand-missing.sysml`: `a + ;`, then a whole `b * c`.
+/// The fixture's header states the recovery and cites the parser for it.
+#[test]
+fn a_binary_expression_with_no_right_operand_has_a_zero_width_one() {
+    let parse = trees::parsed(BINARY_RIGHT_MISSING, Language::SysMl);
+    let text = |node: Option<SyntaxNode>| node.map(|node| node.text().to_string());
+    // 1, 2 and 3: two expressions; x's right operand empty, the rest of x whole; y whole.
+    let read: Vec<_> = parse
+        .syntax()
+        .descendants()
+        .filter_map(BinaryOperatorExpression::cast)
+        .map(|expression| {
+            (
+                text(expression.left_operand()),
+                expression
+                    .operator()
+                    .map(|operator| (operator.kind(), operator.text().to_owned())),
+                text(expression.right_operand()),
+                expression.result().is_some(),
+            )
+        })
+        .collect();
+    assert_eq!(
+        read,
+        [
+            (
+                Some("a".to_owned()),
+                Some((SyntaxKind::Plus, "+".to_owned())),
+                Some(String::new()),
+                true,
+            ),
+            (
+                Some("b".to_owned()),
+                Some((SyntaxKind::Star, "*".to_owned())),
+                Some("c".to_owned()),
+                true,
+            ),
+        ]
+    );
+    // 2. reported once, on the `;` where the operand should be.
+    assert_eq!(
+        parse
+            .errors()
+            .iter()
+            .map(|error| usize::from(error.range().start()))
+            .collect::<Vec<_>>(),
+        offset_on_line(BINARY_RIGHT_MISSING, "\tattribute x = a + ;", ";")
+            .into_iter()
+            .collect::<Vec<_>>()
     );
 }
 
