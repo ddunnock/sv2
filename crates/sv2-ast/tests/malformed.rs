@@ -9,13 +9,13 @@ use sv2_ast::{
     AliasMember, AstNode, AttributeDefinition, BinaryOperatorExpression, ClassificationExpression,
     ConditionalBinaryOperatorExpression, ConditionalExpression, ConjugatedPortDefinition,
     ConjugatedPortDefinitionMember, Definition, DefinitionPrefix, Dependency, ElementFilterMember,
-    EnumerationDefinition, ExtendedDefinition, ExtentExpression, Import, LibraryPackage,
-    MemberPrefix, MembershipImport, MetaclassificationExpression, MetadataDefinition,
-    NamespaceFeatureMember, NamespaceImport, NonFeatureMember, OccurrenceDefinitionPrefix,
-    OwnedAnnotation, Package, PackageMember, PortDefinition, QualifiedName, RelationshipBody,
-    RootNamespace, UnaryOperatorExpression, UseCaseDefinition,
+    EnumerationDefinition, ExtendedDefinition, ExtentExpression, Identification, Import,
+    LibraryPackage, MemberPrefix, MembershipImport, MetaclassificationExpression,
+    MetadataDefinition, NamespaceFeatureMember, NamespaceImport, NonFeatureMember,
+    OccurrenceDefinitionPrefix, OwnedAnnotation, Package, PackageMember, PortDefinition,
+    QualifiedName, RelationshipBody, RootNamespace, UnaryOperatorExpression, UseCaseDefinition,
 };
-use sv2_syntax::{Language, SyntaxKind, SyntaxNode};
+use sv2_syntax::{Language, SyntaxKind, SyntaxNode, SyntaxToken};
 
 const UNCLOSED_BODY: &str = include_str!("malformed/root-namespace/unclosed-body.sysml");
 const DECLARATION_NAMES_NOTHING: &str =
@@ -2177,7 +2177,7 @@ fn a_definition_with_no_body_keeps_an_empty_one_and_the_next_member_survives() {
 }
 
 /// The first token of the `Error` the package body holds, where the stray text begins.
-fn first_error_token(root: &SyntaxNode) -> Option<sv2_syntax::SyntaxToken> {
+fn first_error_token(root: &SyntaxNode) -> Option<SyntaxToken> {
     root.descendants()
         .find(|node| node.kind() == SyntaxKind::Error)
         .and_then(|error| error.first_token())
@@ -2931,7 +2931,7 @@ type ConditionalRead = (
 /// Every `ConditionalExpression` in `source`, read, with the start of each diagnostic.
 fn conditionals_and_errors(source: &str) -> (Vec<ConditionalRead>, Vec<usize>) {
     let parse = trees::parsed(source, Language::SysMl);
-    let token = |token: Option<sv2_syntax::SyntaxToken>| token.map(|token| token.text().to_owned());
+    let token = |token: Option<SyntaxToken>| token.map(|token| token.text().to_owned());
     let text = |node: Option<SyntaxNode>| node.map(|node| node.text().to_string());
     let read = parse
         .syntax()
@@ -3357,6 +3357,132 @@ fn an_extent_expression_with_no_type_has_a_zero_width_type_member() {
     );
 }
 
+/// An identification read: each of its four parts' text, absent as `None`.
+type IdentificationRead = [Option<String>; 4];
+
+/// Every `Identification` under a `PackageDeclaration` in `root`, read, and how many
+/// members the root namespace answers.
+fn package_identifications(root: &SyntaxNode) -> (Vec<IdentificationRead>, usize) {
+    let text = |token: Option<SyntaxToken>| token.map(|token| token.text().to_owned());
+    let read = root
+        .descendants()
+        .filter(|node| node.kind() == SyntaxKind::PackageDeclaration)
+        .flat_map(|declaration| declaration.children().filter_map(Identification::cast))
+        .map(|identification| {
+            [
+                text(identification.lt_token()),
+                text(identification.short_name()),
+                text(identification.gt_token()),
+                text(identification.name()),
+            ]
+        })
+        .collect();
+    let namespace = RootNamespace::cast(root.clone()).map_or(0, |root| root.members().count());
+    (read, namespace)
+}
+
+/// `[<, short name, >, name]` as written, `None` where a part is absent.
+fn identification_read(parts: [Option<&str>; 4]) -> IdentificationRead {
+    parts.map(|part| part.map(str::to_owned))
+}
+
+const IDENTIFICATION_SHORT_NAME_MISSING: &str =
+    include_str!("malformed/identification/short-name-missing.sysml");
+
+/// `identification/short-name-missing.sysml`: `package <> B;`, then a whole `package <c>
+/// C;`. The fixture's header states the recovery and cites the parser for it.
+#[test]
+fn an_identification_with_an_empty_short_name_keeps_its_name_as_the_name() {
+    let parse = trees::parsed(IDENTIFICATION_SHORT_NAME_MISSING, Language::SysMl);
+    // 1, 2 and 3: B is the name and no short name is invented; C whole; both members.
+    assert_eq!(
+        package_identifications(&parse.syntax()),
+        (
+            vec![
+                identification_read([Some("<"), None, Some(">"), Some("B")]),
+                identification_read([Some("<"), Some("c"), Some(">"), Some("C")]),
+            ],
+            2
+        )
+    );
+    // 2. reported once, on the `>` where the short name should be.
+    assert_eq!(
+        parse
+            .errors()
+            .iter()
+            .map(|error| usize::from(error.range().start()))
+            .collect::<Vec<_>>(),
+        offset_on_line(IDENTIFICATION_SHORT_NAME_MISSING, "\npackage <> B;", ">")
+            .into_iter()
+            .collect::<Vec<_>>()
+    );
+}
+
+const IDENTIFICATION_GT_MISSING: &str = include_str!("malformed/identification/gt-missing.sysml");
+
+/// `identification/gt-missing.sysml`: `package <a A;`, then a whole `package <c> C;`. The
+/// fixture's header states the recovery and cites the parser for it.
+#[test]
+fn an_identification_with_no_closing_gt_keeps_both_names_in_place() {
+    let parse = trees::parsed(IDENTIFICATION_GT_MISSING, Language::SysMl);
+    // 1, 2 and 3: a is the short name and A the name, no `>` invented; C whole.
+    assert_eq!(
+        package_identifications(&parse.syntax()),
+        (
+            vec![
+                identification_read([Some("<"), Some("a"), None, Some("A")]),
+                identification_read([Some("<"), Some("c"), Some(">"), Some("C")]),
+            ],
+            2
+        )
+    );
+    // 2. reported once, on `A` where the `>` should be.
+    assert_eq!(
+        parse
+            .errors()
+            .iter()
+            .map(|error| usize::from(error.range().start()))
+            .collect::<Vec<_>>(),
+        offset_on_line(IDENTIFICATION_GT_MISSING, "\npackage <a A;", "A")
+            .into_iter()
+            .collect::<Vec<_>>()
+    );
+}
+
+const IDENTIFICATION_GT_AND_NAME_MISSING: &str =
+    include_str!("malformed/identification/gt-and-name-missing.sysml");
+
+/// `identification/gt-and-name-missing.sysml`: `package <b;`, then a whole `package <c>
+/// C;`. The one shape where the short name is the last token, so the one that proves
+/// `name()` does not take it twice. The fixture's header states the recovery and cites the
+/// parser for it.
+#[test]
+fn an_identification_with_only_a_short_name_has_no_declared_name() {
+    let parse = trees::parsed(IDENTIFICATION_GT_AND_NAME_MISSING, Language::SysMl);
+    // 1, 2 and 3: b is the short name and nothing else; C whole; both members.
+    assert_eq!(
+        package_identifications(&parse.syntax()),
+        (
+            vec![
+                identification_read([Some("<"), Some("b"), None, None]),
+                identification_read([Some("<"), Some("c"), Some(">"), Some("C")]),
+            ],
+            2
+        )
+    );
+    // 2. reported once, on the `;` where the `>` should be.
+    assert_eq!(
+        parse
+            .errors()
+            .iter()
+            .map(|error| usize::from(error.range().start()))
+            .collect::<Vec<_>>(),
+        offset_on_line(IDENTIFICATION_GT_AND_NAME_MISSING, "\npackage <b;", ";")
+            .into_iter()
+            .collect::<Vec<_>>()
+    );
+}
+
 const UNARY_OPERAND_MISSING: &str =
     include_str!("malformed/unary-operator-expression/operand-missing.sysml");
 
@@ -3501,11 +3627,7 @@ fn an_attribute_definition_leaves_individual_out_of_its_prefix() {
 /// Part 2b of `an_attribute_definition_leaves_individual_out_of_its_prefix`, split out
 /// for clippy's 60-line limit: `stray`, the `Error`'s first token, is the `individual`
 /// written at `at`, and the parse reports exactly that token, once.
-fn assert_individual_alone_reported(
-    parse: &sv2_syntax::Parse,
-    stray: &sv2_syntax::SyntaxToken,
-    at: usize,
-) {
+fn assert_individual_alone_reported(parse: &sv2_syntax::Parse, stray: &SyntaxToken, at: usize) {
     assert_eq!(
         (stray.text(), usize::from(stray.text_range().start())),
         ("individual", at),
@@ -3734,7 +3856,7 @@ type UseCaseSummary = (
 /// kind keyword: a use case is the one definition in the family whose kind is two.
 fn use_case_definitions(root: &SyntaxNode) -> Vec<UseCaseSummary> {
     let text = |node: Option<SyntaxNode>| node.map(|node| node.text().to_string());
-    let token = |token: Option<sv2_syntax::SyntaxToken>| token.map(|t| t.text().to_owned());
+    let token = |token: Option<SyntaxToken>| token.map(|t| t.text().to_owned());
     root.descendants()
         .filter_map(UseCaseDefinition::cast)
         .map(|use_case| {
@@ -3938,7 +4060,7 @@ type EnumerationSummary = (Vec<String>, Option<String>, Option<String>, String, 
 /// prefix node, its extension keywords being its own children (`SysML` 8.2.2.8).
 fn enumeration_definitions(root: &SyntaxNode) -> Vec<EnumerationSummary> {
     let text = |node: Option<SyntaxNode>| node.map(|node| node.text().to_string());
-    let token = |token: Option<sv2_syntax::SyntaxToken>| token.map(|t| t.text().to_owned());
+    let token = |token: Option<SyntaxToken>| token.map(|t| t.text().to_owned());
     root.descendants()
         .filter_map(EnumerationDefinition::cast)
         .map(|enumeration| {
@@ -4251,7 +4373,7 @@ type MetadataSummary = (
 /// children (`SysML` 8.2.2.27).
 fn metadata_definitions(root: &SyntaxNode) -> Vec<MetadataSummary> {
     let text = |node: Option<SyntaxNode>| node.map(|node| node.text().to_string());
-    let token = |token: Option<sv2_syntax::SyntaxToken>| token.map(|t| t.text().to_owned());
+    let token = |token: Option<SyntaxToken>| token.map(|t| t.text().to_owned());
     root.descendants()
         .filter_map(MetadataDefinition::cast)
         .map(|metadata| {

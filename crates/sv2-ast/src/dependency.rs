@@ -6,6 +6,7 @@
 use sv2_syntax::{SyntaxElement, SyntaxKind, SyntaxNode, SyntaxToken};
 
 use crate::ast_node::AstNode;
+use crate::identification::Identification;
 use crate::qualified_name::QualifiedName;
 use crate::relationship_body::RelationshipBody;
 
@@ -35,8 +36,8 @@ use crate::relationship_body::RelationshipBody;
 /// `KerML` and are empty in `SysML`, where they are the declaration's. A caller holding a
 /// `SysML` dependency asks the declaration, which has no view yet and is returned raw.
 ///
-/// The body has a view and is returned typed, as are the clients and suppliers.
-/// `PrefixMetadataAnnotation`, `DependencyDeclaration` and `Identification` have kinds of
+/// The body has a view and is returned typed, as are the identification, the clients and
+/// the suppliers. `PrefixMetadataAnnotation` and `DependencyDeclaration` have kinds of
 /// their own and no views yet, so they are returned raw until they do. The keywords are
 /// this node's own tokens.
 // node: Dependency
@@ -89,9 +90,9 @@ impl Dependency {
     /// )?` group is written. Present and zero width for `dependency from a to b;`, which
     /// names nothing but writes `from`.
     ///
-    /// A raw `SyntaxNode` of kind `Identification`, because that kind has no view yet.
-    pub fn identification(&self) -> Option<SyntaxNode> {
+    pub fn identification(&self) -> Option<Identification> {
         self.child(SyntaxKind::Identification)
+            .and_then(Identification::cast)
     }
 
     /// The `from` keyword, in `KerML` only, and only when the group is written.

@@ -3971,7 +3971,9 @@ fn dependencies_of(relative: &str) -> Vec<DependencyRead> {
             (
                 dependency.prefix_annotations().map(text).collect(),
                 dependency.declaration().map(text),
-                dependency.identification().map(text),
+                dependency
+                    .identification()
+                    .map(|identification| text(identification.syntax().clone())),
                 dependency.from_keyword().is_some(),
                 dependency
                     .clients()
@@ -4883,5 +4885,118 @@ fn the_extent_expressions_of_the_corpus_read_their_type() {
             vec![(SyntaxKind::KwAll, "T".to_owned())],
             vec![(SyntaxKind::KwAll, "engineChoice".to_owned())],
         )
+    );
+}
+
+const COMMENTS_KERML: &str = "vendor/corpus/kerml/src/examples/Simple Tests/Comments.kerml";
+
+const CLASSES_KERML: &str = "vendor/corpus/kerml/src/examples/Simple Tests/Classes.kerml";
+
+/// Every `Identification` in the pinned file `relative` that writes anything, in
+/// preorder: its short name and name as written, `None` where absent, and whether its `<`
+/// and `>` are there.
+fn identifications_in(relative: &str) -> Vec<(Option<String>, Option<String>, bool, bool)> {
+    let text = |token: Option<SyntaxToken>| token.map(|token| token.text().to_owned());
+    tree_of(relative)
+        .descendants()
+        .filter_map(sv2_ast::Identification::cast)
+        .filter(|identification| !identification.syntax().text_range().is_empty())
+        .map(|identification| {
+            (
+                text(identification.short_name()),
+                text(identification.name()),
+                identification.lt_token().is_some(),
+                identification.gt_token().is_some(),
+            )
+        })
+        .collect()
+}
+
+/// `Comments.kerml`, read for every identification that writes anything:
+///
+/// ```text
+///   line  3:  package Comments {
+///   line 32:  comment cmt /* Named Comment */
+///   line 33:  comment cmt_cmt about cmt /* Other Comment about Comment */
+///   line 35:  class C {
+///   line 42:  class A {
+///   line 43:      doc <a> /* Documentation comment on A*/
+/// ```
+///
+/// `Identification = ( '<' NAME '>' )? NAME?` (`KerML` 8.2.3.1). Five write a name alone;
+/// line 43's `doc <a>` is the corpus's one identification with a short name and no name,
+/// which is why this file was chosen. The other comments and docs write no identification,
+/// so theirs are empty and not read; `about cmt` and `about Comments` are references, not
+/// identifications.
+#[test]
+fn the_identifications_of_comments_kerml_read_their_short_name_and_name() {
+    let name = |name: &str| (None, Some(name.to_owned()), false, false);
+    assert_eq!(
+        identifications_in(COMMENTS_KERML),
+        [
+            name("Comments"),
+            name("cmt"),
+            name("cmt_cmt"),
+            name("C"),
+            name("A"),
+            (Some("a".to_owned()), None, true, true),
+        ]
+    );
+}
+
+/// `Classes.kerml` lines 5 and 11, read for the identifications that write a short name:
+///
+/// ```text
+///   line  5:  public class <'1'> A {
+///   line 11:  abstract class <'2'> B {
+/// ```
+///
+/// Both short names are `UnrestrictedName`s (`KerML` 8.2.2.3), returned with their quotes,
+/// each followed by a `BasicName` as the declared name. The file writes no other `<`.
+#[test]
+fn the_short_names_of_classes_kerml_are_unrestricted_names() {
+    let both =
+        |short: &str, name: &str| (Some(short.to_owned()), Some(name.to_owned()), true, true);
+    assert_eq!(
+        identifications_in(CLASSES_KERML)
+            .into_iter()
+            .filter(|(_, _, lt, _)| *lt)
+            .collect::<Vec<_>>(),
+        [both("'1'", "A"), both("'2'", "B")]
+    );
+}
+
+/// A short name written with whitespace inside its brackets, hand-written because no tree
+/// in the repository writes one (pinned by `tests/corpus_counts.rs`):
+///
+/// ```text
+/// package < a > A;
+/// ```
+///
+/// White space may separate any two tokens (`KerML` 8.2.2.1), and the parser keeps it
+/// inside the `Identification`, between `<`, `a` and `>`. The short name is still the NAME
+/// after `<`, not the token after it, so an accessor that counted trivia as tokens would
+/// answer a space, or nothing.
+#[test]
+fn a_short_name_with_spaces_inside_its_brackets_is_still_the_short_name() {
+    let parse = trees::parsed("package < a > A;", sv2_syntax::Language::SysMl);
+    assert!(parse.errors().is_empty(), "{:?}", parse.errors());
+    let text = |token: Option<SyntaxToken>| token.map(|token| token.text().to_owned());
+    let read: Vec<_> = parse
+        .syntax()
+        .descendants()
+        .filter_map(sv2_ast::Identification::cast)
+        .map(|identification| {
+            (
+                text(identification.short_name()),
+                text(identification.name()),
+                identification.lt_token().is_some(),
+                identification.gt_token().is_some(),
+            )
+        })
+        .collect();
+    assert_eq!(
+        read,
+        [(Some("a".to_owned()), Some("A".to_owned()), true, true)]
     );
 }
