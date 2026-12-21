@@ -2779,6 +2779,73 @@ fn a_conditional_nested_in_a_then_branch_or_condition_lends_the_outer_nothing() 
     );
 }
 
+/// A conditional binary operator expression read: its left operand, operator and right
+/// operand as written, whitespace collapsed, and whether it has its result member.
+type ConditionalBinaryRead = (String, String, String, bool);
+
+/// Every `ConditionalBinaryOperatorExpression` under `root`, in preorder, read.
+fn conditional_binaries_in(root: &SyntaxNode) -> Vec<ConditionalBinaryRead> {
+    let collapse = |text: String| text.split_whitespace().collect::<Vec<_>>().join(" ");
+    let text = |node: Option<SyntaxNode>| {
+        collapse(node.map(|node| node.text().to_string()).unwrap_or_default())
+    };
+    root.descendants()
+        .filter_map(sv2_ast::ConditionalBinaryOperatorExpression::cast)
+        .map(|expression| {
+            (
+                text(expression.left_operand()),
+                expression
+                    .operator()
+                    .map(|operator| operator.text().to_owned())
+                    .unwrap_or_default(),
+                text(expression.right_operand()),
+                expression.result().is_some(),
+            )
+        })
+        .collect()
+}
+
+/// `Expressions.kerml`, read for its conditional binary operator expressions:
+///
+/// ```text
+///   line 10:  z : Boolean = aa & true xor zz | false implies z;
+///   line 11:  zz : Boolean = aa and true xor aa or false implies z;
+///   line 41:  xx = if x == 1 and y == 2? a ...
+///   line 47:  partMass + (subparts->collect {...}->reduce '+' ?? 0.0)
+/// ```
+///
+/// `ConditionalBinaryOperatorExpression = ArgumentMember ConditionalBinaryOperator
+/// ArgumentExpressionMember EmptyResultMember`, `ConditionalBinaryOperator = '??' | 'or' |
+/// 'and' | 'implies'` (`KerML` 8.2.5.8.1). The grouping is the clause's precedence table
+/// (`docs/operator-precedence.toml`): `and` binds tighter than `xor`, `xor` than `or`, `or`
+/// than `implies`. So line 11 is `(((aa and true) xor aa) or false) implies z`, three of
+/// this kind nested in the left operand, each answering its own operator and operands, the
+/// outermost first. Line 10 has one: its `&`, `xor` and `|` are
+/// `BinaryOperatorExpression`s, which this view does not cast. Chosen because the file
+/// writes all four operators.
+#[test]
+fn the_conditional_binary_expressions_of_expressions_kerml_read_their_own_parts() {
+    let read = |left: &str, operator: &str, right: &str| {
+        (left.to_owned(), operator.to_owned(), right.to_owned(), true)
+    };
+    assert_eq!(
+        conditional_binaries_in(&tree_of(EXPRESSIONS_KERML)),
+        [
+            read("aa & true xor zz | false", "implies", "z"),
+            read("aa and true xor aa or false", "implies", "z"),
+            read("aa and true xor aa", "or", "false"),
+            read("aa", "and", "true"),
+            read("x == 1", "and", "y == 2"),
+            read(
+                "subparts->collect {in p; totalMass(partMass, subparts)}->reduce '+'",
+                "??",
+                "0.0"
+            ),
+        ],
+        "lines 10, 11 (outermost first), 41 and 47"
+    );
+}
+
 /// An individual definition's basic prefix, `individual`, `#` keywords and `def` as
 /// written, what its definition declares, and whether it owns its empty multiplicity.
 type IndividualDefinitionRead = (
