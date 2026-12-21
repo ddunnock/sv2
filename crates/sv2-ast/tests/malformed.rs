@@ -12,8 +12,9 @@ use sv2_ast::{
     EnumerationDefinition, ExtendedDefinition, ExtentExpression, Identification, Import,
     LibraryPackage, MemberPrefix, MembershipImport, MetaclassificationExpression,
     MetadataDefinition, NamespaceFeatureMember, NamespaceImport, NonFeatureMember,
-    OccurrenceDefinitionPrefix, OwnedAnnotation, Package, PackageMember, PortDefinition,
-    QualifiedName, RelationshipBody, RootNamespace, UnaryOperatorExpression, UseCaseDefinition,
+    OccurrenceDefinitionPrefix, OwnedAnnotation, Package, PackageDeclaration, PackageMember,
+    PortDefinition, QualifiedName, RelationshipBody, RootNamespace, UnaryOperatorExpression,
+    UseCaseDefinition,
 };
 use sv2_syntax::{Language, SyntaxKind, SyntaxNode, SyntaxToken};
 
@@ -1376,7 +1377,7 @@ fn a_bare_hash_before_a_package_is_not_its_prefix_metadata() {
     assert_eq!(
         packages
             .iter()
-            .map(|package| package.declaration().map(|d| d.text().to_string()))
+            .map(|package| package.declaration().map(|d| d.syntax().text().to_string()))
             .collect::<Vec<_>>(),
         [
             Some("package Outer".to_owned()),
@@ -1494,7 +1495,7 @@ fn metadata_written_before_library_is_not_the_library_packages() {
     assert_eq!(
         libraries
             .iter()
-            .map(|library| library.declaration().map(|d| d.text().to_string()))
+            .map(|library| library.declaration().map(|d| d.syntax().text().to_string()))
             .collect::<Vec<_>>(),
         [Some("package Inner".to_owned())],
         "the library package survives the misplaced metadata"
@@ -1531,7 +1532,10 @@ fn metadata_written_before_library_is_not_the_library_packages() {
         .find_map(Package::cast)
         .expect("Outer is a Package");
     assert_eq!(
-        outer.declaration().map(|d| d.text().to_string()).as_deref(),
+        outer
+            .declaration()
+            .map(|d| d.syntax().text().to_string())
+            .as_deref(),
         Some("package Outer"),
         "Outer is still its own package"
     );
@@ -3480,6 +3484,74 @@ fn an_identification_with_only_a_short_name_has_no_declared_name() {
         offset_on_line(IDENTIFICATION_GT_AND_NAME_MISSING, "\npackage <b;", ";")
             .into_iter()
             .collect::<Vec<_>>()
+    );
+}
+
+const PACKAGE_NAME_IS_A_KEYWORD: &str =
+    include_str!("malformed/package-declaration/name-is-a-keyword.sysml");
+
+/// `package-declaration/name-is-a-keyword.sysml`: `package package C;`. The reserved word
+/// is not taken for the first package's name, and begins the second package. The
+/// fixture's header states the recovery and cites the parser for it.
+#[test]
+fn a_package_declaration_does_not_take_a_keyword_for_its_name() {
+    let parse = trees::parsed(PACKAGE_NAME_IS_A_KEYWORD, Language::SysMl);
+    let text = |token: Option<SyntaxToken>| token.map(|token| token.text().to_owned());
+    // 1, 2 and 3: two declarations, the first with an empty identification; each package
+    // still answers its declaration, and the first its zero-width body.
+    let read: Vec<_> = parse
+        .syntax()
+        .descendants()
+        .filter_map(Package::cast)
+        .map(|package| {
+            let declaration = package.declaration();
+            (
+                declaration
+                    .as_ref()
+                    .and_then(PackageDeclaration::package_keyword)
+                    .map(|keyword| keyword.kind()),
+                declaration
+                    .as_ref()
+                    .and_then(PackageDeclaration::identification)
+                    .map(|identification| {
+                        (
+                            identification.syntax().text().to_string(),
+                            text(identification.name()),
+                        )
+                    }),
+                package.body().map(|body| body.text().to_string()),
+            )
+        })
+        .collect();
+    assert_eq!(
+        read,
+        [
+            (
+                Some(SyntaxKind::KwPackage),
+                Some((String::new(), None)),
+                Some(String::new()),
+            ),
+            (
+                Some(SyntaxKind::KwPackage),
+                Some(("C".to_owned(), Some("C".to_owned()))),
+                Some(";".to_owned()),
+            ),
+        ]
+    );
+    // 2. reported once, on the second `package`, where a name or a body should be.
+    assert_eq!(
+        parse
+            .errors()
+            .iter()
+            .map(|error| usize::from(error.range().start()))
+            .collect::<Vec<_>>(),
+        offset_on_line(
+            PACKAGE_NAME_IS_A_KEYWORD,
+            "\npackage package C;",
+            "package C"
+        )
+        .into_iter()
+        .collect::<Vec<_>>()
     );
 }
 

@@ -6,6 +6,7 @@
 use sv2_syntax::{SyntaxElement, SyntaxKind, SyntaxNode};
 
 use crate::ast_node::AstNode;
+use crate::package_declaration::PackageDeclaration;
 
 /// A library package, in either language.
 ///
@@ -23,8 +24,9 @@ use crate::ast_node::AstNode;
 ///
 /// `Package` with two keywords in front, and the metadata after them rather than first.
 /// The keywords are this node's own tokens; the three slots after them are children with
-/// node kinds of their own and no view yet, so all three are returned raw, to be upgraded
-/// in the change that ships each view (`.claude/rules/ast.md`, the delegation ripple).
+/// node kinds of their own. The declaration has a view and is returned typed; the metadata
+/// and the body have none yet and are returned raw, to be upgraded in the change that
+/// ships each view (`.claude/rules/ast.md`, the delegation ripple).
 ///
 /// Every library package in the repository's trees holds exactly one declaration and one
 /// body, which `tests/sweep.rs` asserts as equality, together with
@@ -80,16 +82,17 @@ impl LibraryPackage {
 
     /// The `PackageDeclaration`: the `package` keyword and the package's identification.
     ///
-    /// Raw, because `PackageDeclaration` has no view yet. As for `Package::declaration`,
-    /// **present is not evidence that a name was written**: `package_declaration`
+    /// As for `Package::declaration`, **present is not evidence that a name was
+    /// written**: `package_declaration`
     /// (`crates/sv2-syntax/src/parser/namespace.rs`) builds its `Identification` whether or
     /// not a name follows `package`. Read `Parse::errors()`.
     ///
     /// Read from the direct children. Reading descendants instead cannot be observed —
     /// the mutation survives the sweep — because nothing before the declaration can hold
     /// one, which `tests/sweep.rs` asserts; so preorder reaches this declaration first.
-    pub fn declaration(&self) -> Option<SyntaxNode> {
+    pub fn declaration(&self) -> Option<PackageDeclaration> {
         self.child(SyntaxKind::PackageDeclaration)
+            .and_then(PackageDeclaration::cast)
     }
 
     /// The `PackageBody`: a `;`, or the braced run of members.

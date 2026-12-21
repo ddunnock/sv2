@@ -5,6 +5,7 @@
 use sv2_syntax::{SyntaxKind, SyntaxNode};
 
 use crate::ast_node::AstNode;
+use crate::package_declaration::PackageDeclaration;
 
 /// A package, in either language.
 ///
@@ -19,9 +20,10 @@ use crate::ast_node::AstNode;
 /// `NamespaceBodyElement`. A `SysML` package is owned through a `PackageMember`, a `KerML`
 /// one through a `NonFeatureMember`, and this view is the same for both.
 ///
-/// All three slots are children with node kinds of their own, and none has a view yet, so
-/// all three are returned raw. When a view for one ships, the accessor here is upgraded to
-/// it in the same change (`.claude/rules/ast.md`, the delegation ripple).
+/// All three slots are children with node kinds of their own. The declaration has a view
+/// and is returned typed; the metadata and the body have none yet and are returned raw.
+/// When a view for one ships, the accessor here is upgraded to it in the same change
+/// (`.claude/rules/ast.md`, the delegation ripple).
 ///
 /// The declaration and the body are mandatory, and every package in the repository's
 /// trees holds exactly one of each — which `tests/sweep.rs` asserts
@@ -61,13 +63,13 @@ impl Package {
 
     /// The `PackageDeclaration`: the `package` keyword and the package's identification.
     ///
-    /// Raw, because `PackageDeclaration` has no view yet. **Present is not evidence that a
-    /// name was written**: `package_declaration` (`crates/sv2-syntax/src/parser/`
+    /// **Present is not evidence that a name was written**: `package_declaration` (`crates/sv2-syntax/src/parser/`
     /// `namespace.rs`) is entered only once `package` has been seen and builds its
     /// `Identification` whether or not a name follows, so `package` alone yields a
     /// declaration with an empty identification. Read `Parse::errors()`.
-    pub fn declaration(&self) -> Option<SyntaxNode> {
+    pub fn declaration(&self) -> Option<PackageDeclaration> {
         self.child(SyntaxKind::PackageDeclaration)
+            .and_then(PackageDeclaration::cast)
     }
 
     /// The `PackageBody`: a `;`, or the braced run of members.
