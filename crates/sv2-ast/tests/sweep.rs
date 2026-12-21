@@ -12,8 +12,8 @@ use sv2_ast::{
     AliasMember, AstNode, BinaryOperatorExpression, ClassificationExpression,
     ConditionalBinaryOperatorExpression, ConditionalExpression, ConjugatedPortDefinition,
     ConjugatedPortDefinitionMember, Definition, DefinitionPrefix, Dependency, ElementFilterMember,
-    EnumerationDefinition, ExtendedDefinition, ExtentExpression, Identification, Import,
-    ImportDeclaration, LibraryPackage, MemberPrefix, MembershipImport,
+    EnumerationDefinition, ExtendedDefinition, ExtentExpression, FilterPackage, Identification,
+    Import, ImportDeclaration, LibraryPackage, MemberPrefix, MembershipImport,
     MetaclassificationExpression, MetadataDefinition, NamespaceFeatureMember, NamespaceImport,
     NonFeatureMember, OccurrenceDefinitionPrefix, OwnedAnnotation, Package, PackageBody,
     PackageDeclaration, PackageMember, QualifiedName, RelationshipBody, RootNamespace,
@@ -1842,8 +1842,8 @@ fn assert_membership_import_suffix(node: &SyntaxNode, membership: &MembershipImp
 
 /// What `NamespaceImport` must satisfy at every node, whatever the tree. Two alternatives
 /// (`KerML` 8.2.3.4.2): a name and its own `::*` suffix, or a `FilterPackage` and no
-/// token of its own. The name is typed (`QualifiedName`); the filter package is raw,
-/// having no view yet; the suffix is read as a bool.
+/// token of its own. The name and the filter package are typed (`QualifiedName`,
+/// `FilterPackage`); the suffix is read as a bool.
 fn assert_namespace_import_accessor(node: &SyntaxNode) {
     let is_namespace = node.kind() == SyntaxKind::NamespaceImport;
     let cast = NamespaceImport::cast(node.clone());
@@ -1880,7 +1880,9 @@ fn assert_namespace_import_accessor(node: &SyntaxNode) {
     assert_eq!(
         (
             namespace.name().map(|name| name.syntax().clone()),
-            namespace.filter_package()
+            namespace
+                .filter_package()
+                .map(|filter| filter.syntax().clone())
         ),
         (
             child_of(SyntaxKind::QualifiedName),
@@ -1897,12 +1899,16 @@ fn assert_namespace_import_accessor(node: &SyntaxNode) {
     assert_eq!(
         (
             namespace.name().map(|name| name.syntax().clone()),
-            namespace.filter_package(),
+            namespace
+                .filter_package()
+                .map(|filter| filter.syntax().clone()),
             namespace.is_recursive()
         ),
         (
             namespace.name().map(|name| name.syntax().clone()),
-            namespace.filter_package(),
+            namespace
+                .filter_package()
+                .map(|filter| filter.syntax().clone()),
             namespace.is_recursive()
         ),
         "a NamespaceImport accessor disagreed with itself between two calls"
@@ -4559,6 +4565,126 @@ fn assert_simple_definition_slots(
     );
 }
 
+/// `FilterPackage`'s shape at one node: one import, then at least one member, only trivia
+/// as tokens, and the `KerML`-form slot fact. Split from `assert_filter_package_accessor`
+/// for length.
+fn assert_filter_package_shape(node: &SyntaxNode, kids: &[SyntaxNode]) {
+    // (b) the shape: one import, then at least one member, and only trivia as tokens.
+    // The second half makes `declaration()` taking the last `ImportDeclaration` child
+    // rather than the first equivalent: there is only ever one.
+    let child_kinds: Vec<SyntaxKind> = kids.iter().map(SyntaxNode::kind).collect();
+    let (head, rest) = child_kinds.split_first().unzip();
+    assert!(
+        matches!(
+            head,
+            Some(SyntaxKind::FilterPackageImport | SyntaxKind::ImportDeclaration)
+        ) && rest.is_some_and(|rest| {
+            !rest.is_empty()
+                && rest
+                    .iter()
+                    .all(|kind| *kind == SyntaxKind::FilterPackageMember)
+        }),
+        "a filter package holds its import, then its members, at {:?}: {child_kinds:?}",
+        node.text_range()
+    );
+    let own_tokens: Vec<SyntaxKind> = node
+        .children_with_tokens()
+        .filter_map(SyntaxElement::into_token)
+        .map(|token| token.kind())
+        .filter(|kind| !sv2_syntax::is_trivia(*kind))
+        .collect();
+    assert!(
+        own_tokens.is_empty(),
+        "a filter package holds no token of its own but trivia, at {:?}: {own_tokens:?}",
+        node.text_range()
+    );
+
+    // (b2) the `KerML` form holds no `FilterPackageImport` anywhere beneath it: `KerML`'s
+    // FilterPackage owns an ImportDeclaration (8.2.3.4.2), and FilterPackageImport is
+    // `SysML`'s alone (8.2.2.5.1), so a filter nested in a condition of a `KerML` filter is
+    // `KerML`'s too. This makes `filter_package_import()` reading descendants equivalent:
+    // in `SysML` the import is the first child and so first in preorder, and in `KerML`
+    // there is none to find. The node's own children are scanned, which is all a
+    // descendants search would visit; the slots are an import and bracketed conditions.
+    if kids
+        .first()
+        .is_some_and(|head| head.kind() == SyntaxKind::ImportDeclaration)
+    {
+        assert!(
+            !kids
+                .iter()
+                .flat_map(SyntaxNode::descendants)
+                .any(|below| below.kind() == SyntaxKind::FilterPackageImport),
+            "a KerML-form filter package holds a FilterPackageImport beneath it, at {:?}",
+            node.text_range()
+        );
+    }
+}
+
+/// What `FilterPackage` must satisfy at every node, whatever the tree (`SysML` 8.2.2.5.1,
+/// `KerML` 8.2.3.4.2): the filtered import first -- a `FilterPackageImport` in `SysML`, an
+/// `ImportDeclaration` in `KerML` -- then one or more `FilterPackageMember`s, and no token
+/// of its own but trivia. The declaration is typed (`ImportDeclaration`); the
+/// `FilterPackageImport` and the members are raw, having no views yet. The languages are
+/// told apart by what the node holds, never by asking the file (`.claude/rules/ast.md`).
+fn assert_filter_package_accessor(node: &SyntaxNode) {
+    let is_filter = node.kind() == SyntaxKind::FilterPackage;
+    let cast = FilterPackage::cast(node.clone());
+    assert_eq!(
+        cast.is_some(),
+        is_filter,
+        "FilterPackage::cast disagreed with node.kind() at {:?} {:?}",
+        node.kind(),
+        node.text_range()
+    );
+    let Some(filter) = cast else {
+        return;
+    };
+
+    // (a) round trip.
+    assert_eq!(
+        filter.syntax(),
+        node,
+        "FilterPackage::syntax did not return the node it was cast from, at {:?}",
+        node.text_range()
+    );
+
+    // (b) the shape, and the one slot fact it carries.
+    let kids: Vec<SyntaxNode> = node.children().collect();
+    assert_filter_package_shape(node, &kids);
+
+    // (c) the differential: the first child answers exactly one of the two import
+    // accessors, by its kind, and the members are every later child, in order.
+    let head_of = |kind: SyntaxKind| kids.first().filter(|kid| kid.kind() == kind).cloned();
+    assert_eq!(
+        (
+            filter
+                .declaration()
+                .map(|declaration| declaration.syntax().clone()),
+            filter.filter_package_import()
+        ),
+        (
+            head_of(SyntaxKind::ImportDeclaration),
+            head_of(SyntaxKind::FilterPackageImport)
+        ),
+        "declaration() and filter_package_import() disagree with the first child, at {:?}",
+        node.text_range()
+    );
+    assert_eq!(
+        filter.members().collect::<Vec<_>>(),
+        kids.get(1..).unwrap_or_default().to_vec(),
+        "members() disagrees with the children after the import, at {:?}",
+        node.text_range()
+    );
+
+    // (d) idempotent.
+    assert_eq!(
+        filter.members().collect::<Vec<_>>(),
+        filter.members().collect::<Vec<_>>(),
+        "FilterPackage::members disagreed with itself between two calls"
+    );
+}
+
 /// Every per-kind assertion for the namespace layer: the root, members, imports, names and annotations, at one node.
 fn assert_namespace_layer_accessors(node: &SyntaxNode) {
     assert_root_namespace_accessor(node);
@@ -4580,6 +4706,7 @@ fn assert_namespace_layer_accessors(node: &SyntaxNode) {
     assert_library_package_accessor(node);
     assert_membership_import_accessor(node);
     assert_namespace_import_accessor(node);
+    assert_filter_package_accessor(node);
     assert_owned_annotation_accessor(node);
 }
 

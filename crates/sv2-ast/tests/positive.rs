@@ -5082,3 +5082,139 @@ fn the_package_bodies_of_12a_dependency_read_both_forms() {
         ]
     );
 }
+
+/// What a filter-package case compares of each `FilterPackage`: its `KerML` declaration
+/// and its `SysML` `FilterPackageImport` as text, and its members as text with each run of
+/// whitespace closed up to one space, since a member may span lines.
+type FilterPackageSummary = (Option<String>, Option<String>, Vec<String>);
+
+/// Every `FilterPackage` in `root`, in document order, read through its view.
+fn filter_packages(root: &SyntaxNode) -> Vec<FilterPackageSummary> {
+    root.descendants()
+        .filter_map(sv2_ast::FilterPackage::cast)
+        .map(|filter| {
+            (
+                filter
+                    .declaration()
+                    .map(|declaration| declaration.syntax().text().to_string()),
+                filter
+                    .filter_package_import()
+                    .map(|import| import.text().to_string()),
+                filter
+                    .members()
+                    .map(|member| {
+                        member
+                            .text()
+                            .to_string()
+                            .split_whitespace()
+                            .collect::<Vec<_>>()
+                            .join(" ")
+                    })
+                    .collect(),
+            )
+        })
+        .collect()
+}
+
+/// `Filtering Example-2.sysml` writes two filtered imports, one per package:
+///
+/// ```text
+///   line 28:  public import vehicle::**[@Safety];
+///   line 33:  public import vehicle::**[@Safety and (as Safety).isMandatory];
+/// ```
+///
+/// ```text
+/// FilterPackage : Package = ownedRelationship += FilterPackageImport
+///                           ( ownedRelationship += FilterPackageMember )+
+/// FilterPackageImport : Import = ImportDeclaration { visibility = 'public' }
+/// FilterPackageMember : ElementFilterMembership = '[' ownedRelatedElement += OwnedExpression ']'
+/// ```
+///
+/// (`SysML` 8.2.2.5.1, `FilterPackageImport` by deviation, `follow_spec`). So each filter
+/// package's import is a `FilterPackageImport` holding `vehicle::**`, it has no
+/// declaration of its own, and it holds one member per bracket.
+#[test]
+fn each_filtered_import_of_filtering_example_2_is_a_filter_package_import_and_its_members() {
+    let root = tree_of("vendor/corpus/sysml/src/training/40. Filtering/Filtering Example-2.sysml");
+    let filtered = |members: &str| {
+        (
+            None,
+            Some("vehicle::**".to_owned()),
+            vec![members.to_owned()],
+        )
+    };
+    assert_eq!(
+        filter_packages(&root),
+        [
+            filtered("[@Safety]"),
+            filtered("[@Safety and (as Safety).isMandatory]"),
+        ],
+        "two filter packages, each a `FilterPackageImport` of `vehicle::**` and one member"
+    );
+}
+
+/// `Filtering.kerml` writes one filtered import, at line 34, with two conditions over
+/// three lines:
+///
+/// ```text
+///   private import DesignModel::**[@Structure]
+///       [(as Annotations::ApprovalAnnotation).approved and
+///        (as Annotations::ApprovalAnnotation).level > 1];
+/// ```
+///
+/// ```text
+/// FilterPackage : Package = ownedRelationship += ImportDeclaration
+///                           ( ownedRelationship += FilterPackageMember )+
+/// ```
+///
+/// (`KerML` 8.2.3.4.2). `KerML` writes no `FilterPackageImport`, so the declaration is the
+/// filter package's own and `filter_package_import()` is `None`. It is the only filter in
+/// the corpus with two members, and the only one with trivia between them.
+#[test]
+fn the_filtered_import_of_filtering_kerml_holds_its_declaration_and_two_members() {
+    let root = tree_of("vendor/corpus/kerml/src/examples/Simple Tests/Filtering.kerml");
+    assert_eq!(
+        filter_packages(&root),
+        [(
+            Some("DesignModel::**".to_owned()),
+            None,
+            vec![
+                "[@Structure]".to_owned(),
+                "[(as Annotations::ApprovalAnnotation).approved and \
+                 (as Annotations::ApprovalAnnotation).level > 1]"
+                    .to_owned(),
+            ],
+        )],
+        "one filter package: `DesignModel::**`, then its two bracketed conditions in order"
+    );
+}
+
+/// A filter package inside another's condition, written by hand because no tree in the
+/// repository writes one (pinned by `tests/corpus_counts.rs`).
+///
+/// `public import A::**[x.{ public import B::**[@T]; y }];` In `SysML` the condition is a
+/// `CollectExpression` (`KerML` 8.2.5.8.2), whose body is read as a `CalculationBody`
+/// (deviation `ExpressionBody`), and its items reach `Import` through `CalculationBodyItem`,
+/// `ActionBodyItem` and `NonBehaviorBodyItem` (8.2.2.19, 8.2.2.17.1). So the inner import
+/// is a whole filtered import of its own, and the outer filter package holds one member,
+/// the whole bracket, while the inner holds `[@T]`. `members()` reading descendants
+/// would hand the outer one the inner's member too.
+#[test]
+fn a_filter_package_inside_a_condition_is_not_a_member_of_the_outer_one() {
+    let root = trees::tree(
+        "package P { public import A::**[x.{ public import B::**[@T]; y }]; }",
+        sv2_syntax::Language::SysMl,
+    );
+    assert_eq!(
+        filter_packages(&root),
+        [
+            (
+                None,
+                Some("A::**".to_owned()),
+                vec!["[x.{ public import B::**[@T]; y }]".to_owned()],
+            ),
+            (None, Some("B::**".to_owned()), vec!["[@T]".to_owned()]),
+        ],
+        "the outer filter package holds its one bracket; the inner holds its own"
+    );
+}

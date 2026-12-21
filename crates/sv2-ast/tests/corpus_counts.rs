@@ -190,6 +190,7 @@ fn measure_all_trees(counts: &mut Counts) {
                     bump(counts, relationship_body_shape(&node));
                 }
                 SyntaxKind::VisibilityIndicator => measure_visibility(counts, &node),
+                SyntaxKind::FilterPackageMember => measure_filter_package_member(counts, &node),
                 // port_definition.rs, `conjugated_port_definition_member()`: "No tree in the
                 // repository nests a port definition in another's body, so
                 // `tests/positive.rs` writes one by hand" -- which is why reading
@@ -276,6 +277,20 @@ fn measure_identification(counts: &mut Counts, identification: &SyntaxNode) {
             .is_some_and(|kind| sv2_syntax::is_trivia(*kind))
     {
         bump(counts, "identification: trivia directly after `<`");
+    }
+}
+
+/// `filter_package.rs`'s figure, at one `FilterPackageMember`.
+fn measure_filter_package_member(counts: &mut Counts, member: &SyntaxNode) {
+    // `members()`: "No tree in the repository writes a filter package inside another's
+    // condition", which is why reading descendants survives the sweep and a
+    // `tests/positive.rs` case catches it.
+    if member
+        .descendants()
+        .skip(1)
+        .any(|below| below.kind() == SyntaxKind::FilterPackage)
+    {
+        bump(counts, "filter_package: nested in a filter condition");
     }
 }
 
@@ -370,6 +385,7 @@ fn the_corpus_counts_the_doc_comments_argue_from_still_hold() {
         ("classification_expression: nested in a left operand", 0),
         ("identification: a short name with nothing after it", 0),
         ("identification: trivia directly after `<`", 0),
+        ("filter_package: nested in a filter condition", 0),
         ("root_namespace: an Error member in a rejection file", 64),
     ]
     .into_iter()
