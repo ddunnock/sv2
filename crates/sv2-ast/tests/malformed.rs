@@ -12,7 +12,8 @@ use sv2_ast::{
     EnumerationDefinition, ExtendedDefinition, Import, LibraryPackage, MemberPrefix,
     MembershipImport, MetadataDefinition, NamespaceFeatureMember, NamespaceImport,
     NonFeatureMember, OccurrenceDefinitionPrefix, OwnedAnnotation, Package, PackageMember,
-    PortDefinition, QualifiedName, RelationshipBody, RootNamespace, UseCaseDefinition,
+    PortDefinition, QualifiedName, RelationshipBody, RootNamespace, UnaryOperatorExpression,
+    UseCaseDefinition,
 };
 use sv2_syntax::{Language, SyntaxKind, SyntaxNode};
 
@@ -3185,6 +3186,58 @@ fn a_binary_expression_with_no_right_operand_has_a_zero_width_one() {
             .map(|error| usize::from(error.range().start()))
             .collect::<Vec<_>>(),
         offset_on_line(BINARY_RIGHT_MISSING, "\tattribute x = a + ;", ";")
+            .into_iter()
+            .collect::<Vec<_>>()
+    );
+}
+
+const UNARY_OPERAND_MISSING: &str =
+    include_str!("malformed/unary-operator-expression/operand-missing.sysml");
+
+/// `unary-operator-expression/operand-missing.sysml`: `- ;`, then a whole `not b`. The
+/// fixture's header states the recovery and cites the parser for it.
+#[test]
+fn a_unary_expression_with_no_operand_has_a_zero_width_one() {
+    let parse = trees::parsed(UNARY_OPERAND_MISSING, Language::SysMl);
+    let text = |node: Option<SyntaxNode>| node.map(|node| node.text().to_string());
+    // 1, 2 and 3: two expressions; x's operand empty, its operator whole; y whole.
+    let read: Vec<_> = parse
+        .syntax()
+        .descendants()
+        .filter_map(UnaryOperatorExpression::cast)
+        .map(|expression| {
+            (
+                expression
+                    .operator()
+                    .map(|operator| (operator.kind(), operator.text().to_owned())),
+                text(expression.operand()),
+                expression.result().is_some(),
+            )
+        })
+        .collect();
+    assert_eq!(
+        read,
+        [
+            (
+                Some((SyntaxKind::Minus, "-".to_owned())),
+                Some(String::new()),
+                true,
+            ),
+            (
+                Some((SyntaxKind::KwNot, "not".to_owned())),
+                Some("b".to_owned()),
+                true,
+            ),
+        ]
+    );
+    // 2. reported once, on the `;` where the operand should be.
+    assert_eq!(
+        parse
+            .errors()
+            .iter()
+            .map(|error| usize::from(error.range().start()))
+            .collect::<Vec<_>>(),
+        offset_on_line(UNARY_OPERAND_MISSING, "\tattribute x = - ;", ";")
             .into_iter()
             .collect::<Vec<_>>()
     );
