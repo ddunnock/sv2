@@ -6,11 +6,12 @@ mod simple_definitions;
 mod trees;
 
 use sv2_ast::{
-    AliasMember, AstNode, AttributeDefinition, Definition, DefinitionPrefix, Dependency,
-    ElementFilterMember, EnumerationDefinition, ExtendedDefinition, Import, LibraryPackage,
-    MemberPrefix, MembershipImport, MetadataDefinition, NamespaceFeatureMember, NamespaceImport,
-    NonFeatureMember, OccurrenceDefinitionPrefix, OwnedAnnotation, Package, PackageMember,
-    QualifiedName, RelationshipBody, RootNamespace, UseCaseDefinition,
+    AliasMember, AstNode, AttributeDefinition, ConjugatedPortDefinition, Definition,
+    DefinitionPrefix, Dependency, ElementFilterMember, EnumerationDefinition, ExtendedDefinition,
+    Import, LibraryPackage, MemberPrefix, MembershipImport, MetadataDefinition,
+    NamespaceFeatureMember, NamespaceImport, NonFeatureMember, OccurrenceDefinitionPrefix,
+    OwnedAnnotation, Package, PackageMember, PortDefinition, QualifiedName, RelationshipBody,
+    RootNamespace, UseCaseDefinition,
 };
 use sv2_syntax::{Language, SyntaxKind, SyntaxNode};
 
@@ -2730,6 +2731,82 @@ fn an_interface_with_no_def_after_it_begins_no_interface_definition() {
     def_missing(
         &simple_definitions::INTERFACE,
         include_str!("malformed/interface-definition/def-missing.sysml"),
+    );
+}
+
+const CONJUGATE_BODY_UNCLOSED: &str =
+    include_str!("malformed/conjugated-port-definition/body-unclosed.sysml");
+
+/// The port definition nearest above `node`, and what its definition declares.
+fn enclosing_port_declaration(node: &SyntaxNode) -> Option<String> {
+    node.ancestors()
+        .find_map(PortDefinition::cast)
+        .and_then(|port| port.definition())
+        .and_then(|definition| definition.declaration())
+        .map(|declaration| declaration.text().to_string())
+}
+
+/// `conjugated-port-definition/body-unclosed.sysml`: `port def A {`, then `port def B;`,
+/// then the end of the file. The fixture's header states the recovery and cites the parser
+/// for it.
+///
+/// A conjugate has no text, so this case cannot make one absent. It pins the other thing a
+/// zero-width node can get wrong: two of them at one offset, each still its own port
+/// definition's.
+#[test]
+fn an_unclosed_port_body_leaves_two_conjugates_at_one_offset_each_its_own() {
+    let parse = trees::parsed(CONJUGATE_BODY_UNCLOSED, Language::SysMl);
+    let root = parse.syntax();
+
+    // 1. a tree, holding both conjugates, A's after B's in preorder because B's is
+    // inside A's body.
+    let conjugates: Vec<ConjugatedPortDefinition> = root
+        .descendants()
+        .filter_map(ConjugatedPortDefinition::cast)
+        .collect();
+    assert_eq!(conjugates.len(), 2, "B's and A's");
+
+    // 2. neither is absent and neither guesses: each has its relationship, and neither
+    // has any text to have taken from its neighbours.
+    for conjugate in &conjugates {
+        assert!(
+            conjugate.syntax().text_range().is_empty()
+                && conjugate.conjugation().is_some_and(|conjugation| {
+                    conjugation.kind() == SyntaxKind::PortConjugation
+                        && conjugation.text_range().is_empty()
+                }),
+            "a conjugate is zero width and answers a zero-width PortConjugation, at {:?}",
+            conjugate.syntax().text_range()
+        );
+    }
+    // What is absent is A's `}`, reported once, at the end of the file; the package's
+    // own `}`, reported at the same offset, is not repeated.
+    let end = root.text_range().end();
+    assert_eq!(
+        parse
+            .errors()
+            .iter()
+            .map(|error| error.range().start())
+            .collect::<Vec<_>>(),
+        [end],
+        "one diagnostic, at the end: {:?}",
+        parse.errors()
+    );
+
+    // 3. the two are told apart by their ancestors, not by their ranges, which are the
+    // same: B's conjugate is B's, and A's is A's though it sits where B's does.
+    assert_eq!(
+        conjugates[0].syntax().text_range(),
+        conjugates[1].syntax().text_range(),
+        "A's body ends where B ends, so the two conjugates share an offset"
+    );
+    assert_eq!(
+        conjugates
+            .iter()
+            .map(|conjugate| enclosing_port_declaration(conjugate.syntax()))
+            .collect::<Vec<_>>(),
+        [Some("B".to_owned()), Some("A".to_owned())],
+        "each conjugate's nearest port definition is its own"
     );
 }
 

@@ -9,11 +9,12 @@ mod simple_definitions;
 mod trees;
 
 use sv2_ast::{
-    AliasMember, AstNode, Definition, DefinitionPrefix, Dependency, ElementFilterMember,
-    EnumerationDefinition, ExtendedDefinition, Import, ImportDeclaration, LibraryPackage,
-    MemberPrefix, MembershipImport, MetadataDefinition, NamespaceFeatureMember, NamespaceImport,
-    NonFeatureMember, OccurrenceDefinitionPrefix, OwnedAnnotation, Package, PackageMember,
-    QualifiedName, RelationshipBody, RootNamespace, UseCaseDefinition, VisibilityIndicator,
+    AliasMember, AstNode, ConjugatedPortDefinition, Definition, DefinitionPrefix, Dependency,
+    ElementFilterMember, EnumerationDefinition, ExtendedDefinition, Import, ImportDeclaration,
+    LibraryPackage, MemberPrefix, MembershipImport, MetadataDefinition, NamespaceFeatureMember,
+    NamespaceImport, NonFeatureMember, OccurrenceDefinitionPrefix, OwnedAnnotation, Package,
+    PackageMember, QualifiedName, RelationshipBody, RootNamespace, UseCaseDefinition,
+    VisibilityIndicator,
 };
 use sv2_syntax::{SyntaxElement, SyntaxKind, SyntaxNode, SyntaxToken};
 
@@ -2391,6 +2392,77 @@ fn assert_interface_definition_accessor(node: &SyntaxNode) {
     assert_simple_definition(node, &simple_definitions::INTERFACE);
 }
 
+/// What `ConjugatedPortDefinition` must satisfy at every node, whatever the tree.
+///
+/// Besides the cast contract and the differential, the node's whole shape, because its
+/// view argues from it: `ConjugatedPortDefinition = ownedRelationship += PortConjugation`
+/// and `PortConjugation = { }` (`SysML` 8.2.2.12), so the node's elements are exactly one
+/// `PortConjugation` and no token, and the `PortConjugation` holds nothing. The first
+/// makes `conjugation()` taking the last an equivalent mutation; the second makes its
+/// searching descendants one. Both scan only the node and its one child.
+///
+/// And where it is built: `conjugated_port_definition_member`
+/// (`crates/sv2-syntax/src/parser/connection.rs`) is the only builder, called only by
+/// `port_definition`, so the node is always a `ConjugatedPortDefinitionMember`'s, inside a
+/// `PortDefinition`. The view's docs say a conjugate is identified by its ancestors; this
+/// is what makes that true.
+fn assert_conjugated_port_definition_accessor(node: &SyntaxNode) {
+    let view = ConjugatedPortDefinition::cast(node.clone());
+    assert_eq!(
+        view.is_some(),
+        node.kind() == SyntaxKind::ConjugatedPortDefinition,
+        "ConjugatedPortDefinition::cast disagreed with node.kind() at {:?} {:?}",
+        node.kind(),
+        node.text_range()
+    );
+    let Some(view) = view else {
+        return;
+    };
+    assert_eq!(
+        view.syntax(),
+        node,
+        "ConjugatedPortDefinition::syntax did not return the node it was cast from, at {:?}",
+        node.text_range()
+    );
+    let elements: Vec<SyntaxElement> = node.children_with_tokens().collect();
+    assert_eq!(
+        elements.iter().map(SyntaxElement::kind).collect::<Vec<_>>(),
+        [SyntaxKind::PortConjugation],
+        "a ConjugatedPortDefinition holds other than exactly one PortConjugation, at {:?}",
+        node.text_range()
+    );
+    let Some(conjugation) = node.first_child() else {
+        return;
+    };
+    assert_eq!(
+        conjugation.children_with_tokens().count(),
+        0,
+        "a PortConjugation holds something, at {:?}",
+        conjugation.text_range()
+    );
+    assert_eq!(
+        view.conjugation(),
+        Some(conjugation),
+        "ConjugatedPortDefinition::conjugation disagrees with the node's one child, at {:?}",
+        node.text_range()
+    );
+    let member = node.parent();
+    assert_eq!(
+        (
+            member.as_ref().map(SyntaxNode::kind),
+            member
+                .and_then(|member| member.parent())
+                .map(|port| port.kind()),
+        ),
+        (
+            Some(SyntaxKind::ConjugatedPortDefinitionMember),
+            Some(SyntaxKind::PortDefinition)
+        ),
+        "a ConjugatedPortDefinition outside a port definition's conjugate member, at {:?}",
+        node.text_range()
+    );
+}
+
 /// What `ViewpointDefinition` must satisfy at every node, whatever the tree.
 fn assert_viewpoint_definition_accessor(node: &SyntaxNode) {
     assert_simple_definition(node, &simple_definitions::VIEWPOINT);
@@ -3562,6 +3634,7 @@ fn sweep(paths: Vec<std::path::PathBuf>) -> usize {
             assert_metadata_definition_accessor(&node);
             assert_extended_definition_accessor(&node);
             assert_interface_definition_accessor(&node);
+            assert_conjugated_port_definition_accessor(&node);
             visited += 1;
         }
     }
