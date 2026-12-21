@@ -12,11 +12,12 @@ use sv2_ast::{
     AliasMember, AstNode, BinaryOperatorExpression, ClassificationExpression,
     ConditionalBinaryOperatorExpression, ConditionalExpression, ConjugatedPortDefinition,
     ConjugatedPortDefinitionMember, Definition, DefinitionPrefix, Dependency, ElementFilterMember,
-    EnumerationDefinition, ExtendedDefinition, Import, ImportDeclaration, LibraryPackage,
-    MemberPrefix, MembershipImport, MetaclassificationExpression, MetadataDefinition,
-    NamespaceFeatureMember, NamespaceImport, NonFeatureMember, OccurrenceDefinitionPrefix,
-    OwnedAnnotation, Package, PackageMember, QualifiedName, RelationshipBody, RootNamespace,
-    UnaryOperatorExpression, UseCaseDefinition, VisibilityIndicator,
+    EnumerationDefinition, ExtendedDefinition, ExtentExpression, Import, ImportDeclaration,
+    LibraryPackage, MemberPrefix, MembershipImport, MetaclassificationExpression,
+    MetadataDefinition, NamespaceFeatureMember, NamespaceImport, NonFeatureMember,
+    OccurrenceDefinitionPrefix, OwnedAnnotation, Package, PackageMember, QualifiedName,
+    RelationshipBody, RootNamespace, UnaryOperatorExpression, UseCaseDefinition,
+    VisibilityIndicator,
 };
 use sv2_syntax::{SyntaxElement, SyntaxKind, SyntaxNode, SyntaxToken};
 
@@ -3154,6 +3155,61 @@ fn assert_metaclassification_expression_accessor(node: &SyntaxNode) {
     );
 }
 
+/// What `ExtentExpression` must satisfy at every node, whatever the tree: the cast
+/// contract; the exact shape `'all' TypeReferenceMember` (`KerML` 8.2.5.8.1), which
+/// `extent_expression` (`crates/sv2-syntax/src/parser/expression.rs`) builds whatever
+/// follows `all`, with no `EmptyResultMember`; the differential against those elements;
+/// and the type slot's fact. One of each is what makes both accessors taking the last an
+/// equivalent mutation, the operator standing first makes `operator` searching descendant
+/// tokens one, and the slot fact makes `type_member` searching descendants one.
+fn assert_extent_expression_accessor(node: &SyntaxNode) {
+    let view = ExtentExpression::cast(node.clone());
+    assert_eq!(
+        view.is_some(),
+        node.kind() == SyntaxKind::ExtentExpression,
+        "ExtentExpression::cast disagreed with node.kind() at {:?} {:?}",
+        node.kind(),
+        node.text_range()
+    );
+    let Some(view) = view else {
+        return;
+    };
+    assert_eq!(
+        view.syntax(),
+        node,
+        "ExtentExpression::syntax did not return the node it was cast from, at {:?}",
+        node.text_range()
+    );
+    let elements: Vec<SyntaxElement> = node
+        .children_with_tokens()
+        .filter(|element| !sv2_syntax::is_trivia(element.kind()))
+        .collect();
+    assert_eq!(
+        elements.iter().map(SyntaxElement::kind).collect::<Vec<_>>(),
+        [SyntaxKind::KwAll, SyntaxKind::TypeReferenceMember],
+        "an ExtentExpression's elements are not the production's, at {:?}",
+        node.text_range()
+    );
+    assert_eq!(
+        (view.operator(), view.type_member()),
+        (
+            elements
+                .first()
+                .and_then(|element| element.as_token().cloned()),
+            elements
+                .get(1)
+                .and_then(|element| element.as_node().cloned()),
+        ),
+        "an ExtentExpression accessor disagrees with the node's own elements, at {:?}",
+        node.text_range()
+    );
+    assert!(
+        type_member_holds_only_a_type_reference(view.type_member()),
+        "an ExtentExpression's type member holds more than a type reference, at {:?}",
+        node.text_range()
+    );
+}
+
 /// What `ViewpointDefinition` must satisfy at every node, whatever the tree.
 fn assert_viewpoint_definition_accessor(node: &SyntaxNode) {
     assert_simple_definition(node, &simple_definitions::VIEWPOINT);
@@ -4334,6 +4390,7 @@ fn assert_expression_layer_accessors(node: &SyntaxNode) {
     assert_unary_operator_expression_accessor(node);
     assert_classification_expression_accessor(node);
     assert_metaclassification_expression_accessor(node);
+    assert_extent_expression_accessor(node);
 }
 
 fn sweep(paths: Vec<std::path::PathBuf>) -> usize {
