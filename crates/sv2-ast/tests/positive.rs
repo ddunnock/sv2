@@ -3794,6 +3794,59 @@ fn the_state_definitions_of_two_files_read_their_keywords_declaration_and_body()
     );
 }
 
+const INTERFACE_TEST: &str = "vendor/corpus/sysml/src/examples/Simple Tests/InterfaceTest.sysml";
+
+/// `InterfaceTest.sysml`, read for its interface definitions:
+///
+/// ```text
+///   line  6:  interface def I1 { end port p1: P1; ... }   ends written `end port`
+///   line 11:  interface def I2 { end p1: P1; ... }        ends written `end` alone
+///   line 23:    interface i1 : I1 connect x.p1 to y.p2;   an InterfaceUsage, in A's body
+///   line 24:    abstract interface i = i1;                an InterfaceUsage, prefixed
+/// ```
+///
+/// `InterfaceDefinition = OccurrenceDefinitionPrefix 'interface' 'def'
+/// DefinitionDeclaration InterfaceBody` (`SysML` 8.2.2.14.1): no `Definition` node. The
+/// file writes two, whose bodies hold the two ways an interface end is written
+/// (8.2.2.14.1), beside two usages of the same keyword that write no `def`
+/// (`InterfaceUsage`, 8.2.2.14.2), one of them prefixed with `abstract`.
+///
+/// No corpus file writes a prefix on an interface definition, so this case cannot tell a
+/// `prefix()` that answers nothing from one that answers an empty prefix. The sweep can:
+/// it asserts the prefix node is there on every interface definition in every tree.
+#[test]
+fn the_interface_definitions_of_interface_test_read_their_keywords_declaration_and_body() {
+    let read: Vec<RequirementShapedRead> = tree_of(INTERFACE_TEST)
+        .descendants()
+        .filter_map(sv2_ast::InterfaceDefinition::cast)
+        .map(|interface| {
+            (
+                interface
+                    .interface_keyword()
+                    .map(|token| token.text().to_owned()),
+                interface.def_keyword().map(|token| token.text().to_owned()),
+                interface
+                    .declaration()
+                    .map(|declaration| declaration.text().to_string()),
+                interface.body().as_ref().and_then(opening),
+            )
+        })
+        .collect();
+    let def = |declaration: &str| {
+        (
+            Some("interface".to_owned()),
+            Some("def".to_owned()),
+            Some(declaration.to_owned()),
+            Some("{".to_owned()),
+        )
+    };
+    assert_eq!(
+        read,
+        [def("I1"), def("I2")],
+        "lines 6 and 11, and neither usage"
+    );
+}
+
 /// A metadata definition read: its `abstract`, its extension keywords, its two keywords,
 /// what its definition's declaration declares, and the first token of its definition's
 /// body.

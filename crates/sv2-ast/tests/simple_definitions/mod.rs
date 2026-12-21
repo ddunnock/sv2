@@ -36,8 +36,8 @@
 use sv2_ast::{
     ActionDefinition, AllocationDefinition, AnalysisCaseDefinition, AstNode, AttributeDefinition,
     CalculationDefinition, ConcernDefinition, ConnectionDefinition, ConstraintDefinition,
-    Definition, FlowDefinition, ItemDefinition, OccurrenceDefinition, PartDefinition,
-    PortDefinition, RenderingDefinition, RequirementDefinition, StateDefinition,
+    Definition, FlowDefinition, InterfaceDefinition, ItemDefinition, OccurrenceDefinition,
+    PartDefinition, PortDefinition, RenderingDefinition, RequirementDefinition, StateDefinition,
     VerificationCaseDefinition, ViewDefinition, ViewpointDefinition,
 };
 use sv2_syntax::{SyntaxKind, SyntaxNode, SyntaxToken};
@@ -365,6 +365,19 @@ pub(crate) const STATE: Production = Production {
     read: read_state,
 };
 
+/// `InterfaceDefinition = OccurrenceDefinitionPrefix 'interface' 'def' DefinitionDeclaration
+/// InterfaceBody` (`SysML` 8.2.2.14.1), built by `interface_definition` with no
+/// `Definition` node.
+pub(crate) const INTERFACE: Production = Production {
+    node: SyntaxKind::InterfaceDefinition,
+    prefix: SyntaxKind::OccurrenceDefinitionPrefix,
+    keyword: SyntaxKind::KwInterface,
+    keyword_text: "interface",
+    usage: SyntaxKind::InterfaceUsage,
+    tail: &[SyntaxKind::DefinitionDeclaration, SyntaxKind::InterfaceBody],
+    read: read_interface,
+};
+
 fn read_attribute(node: &SyntaxNode) -> Option<Read> {
     AttributeDefinition::cast(node.clone()).map(|view| {
         Read::with_definition(
@@ -586,6 +599,18 @@ fn read_state(node: &SyntaxNode) -> Option<Read> {
         syntax: view.syntax().clone(),
         prefix: view.prefix().map(|prefix| prefix.syntax().clone()),
         keyword: view.state_keyword(),
+        def_keyword: view.def_keyword(),
+        tail: vec![view.declaration(), view.body()],
+        declaration: view.declaration(),
+        body: view.body(),
+    })
+}
+
+fn read_interface(node: &SyntaxNode) -> Option<Read> {
+    InterfaceDefinition::cast(node.clone()).map(|view| Read {
+        syntax: view.syntax().clone(),
+        prefix: view.prefix().map(|prefix| prefix.syntax().clone()),
+        keyword: view.interface_keyword(),
         def_keyword: view.def_keyword(),
         tail: vec![view.declaration(), view.body()],
         declaration: view.declaration(),

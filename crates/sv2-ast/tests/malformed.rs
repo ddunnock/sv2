@@ -2713,6 +2713,26 @@ fn a_state_with_no_def_after_it_begins_no_state_definition() {
     );
 }
 
+/// `interface-definition/def-written-twice.sysml`: `interface def def A;`, then `interface
+/// def B;`. [`def_written_twice`] states what it pins.
+#[test]
+fn an_interface_definition_owns_its_first_def_and_leaves_the_second_in_an_error() {
+    def_written_twice(
+        &simple_definitions::INTERFACE,
+        include_str!("malformed/interface-definition/def-written-twice.sysml"),
+    );
+}
+
+/// `interface-definition/def-missing.sysml`: `interface A def B;`, then `interface def C;`.
+/// [`def_missing`] states what it pins.
+#[test]
+fn an_interface_with_no_def_after_it_begins_no_interface_definition() {
+    def_missing(
+        &simple_definitions::INTERFACE,
+        include_str!("malformed/interface-definition/def-missing.sysml"),
+    );
+}
+
 const INDIVIDUAL_BEFORE_ATTRIBUTE: &str =
     include_str!("malformed/attribute-definition/individual-before-attribute.sysml");
 
