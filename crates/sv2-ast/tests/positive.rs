@@ -4594,3 +4594,59 @@ fn an_extended_definition_does_not_answer_for_the_prefix_or_keywords_of_one_in_i
         "M has no prefix and only `#X`; Inner has `variation` and only `#Y`"
     );
 }
+
+/// Every `UnaryOperatorExpression` in the pinned file `relative`, in preorder: its
+/// operator's kind, its operand as written, and whether it has its result member.
+fn unaries_in(relative: &str) -> Vec<(SyntaxKind, String, bool)> {
+    tree_of(relative)
+        .descendants()
+        .filter_map(sv2_ast::UnaryOperatorExpression::cast)
+        .map(|expression| {
+            (
+                expression
+                    .operator()
+                    .map_or(SyntaxKind::Error, |operator| operator.kind()),
+                expression
+                    .operand()
+                    .map(|operand| operand.text().to_string())
+                    .unwrap_or_default(),
+                expression.result().is_some(),
+            )
+        })
+        .collect()
+}
+
+const FILTERING_KERML: &str = "vendor/corpus/kerml/src/examples/Simple Tests/Filtering.kerml";
+
+const VIEWS_EXAMPLE: &str = "vendor/corpus/sysml/src/training/42. Views/Views Example.sysml";
+
+/// The unary operator expressions of three files, one each, read off the text:
+///
+/// ```text
+///   Expressions.kerml   line 12:  grp = -x + x * y * y + a ** 3 ^ 4;
+///   Filtering.kerml     line 44:  filter (Element::name == "System" and not Type::isAbstract) or
+///   Views Example.sysml line 30:  expose vehicle::**[not (@Safety)];
+/// ```
+///
+/// `UnaryOperatorExpression = UnaryOperator ArgumentMember EmptyResultMember`,
+/// `UnaryOperator = '+' | '-' | '~' | 'not'` (`KerML` 8.2.5.8.1). Unary binds tighter than
+/// every binary operator (`docs/operator-precedence.toml`), so line 12's `-` takes `x`
+/// alone; `not` likewise takes `Type::isAbstract` alone, and the parenthesized
+/// `(@Safety)` whole. Chosen because they are the corpus's two spellings, `-` and `not`;
+/// neither `+` nor `~` is written as a unary operator anywhere in it. Each operand is an
+/// expression owning its own `EmptyResultMember`, which `result` must not answer.
+#[test]
+fn the_unary_expressions_of_the_corpus_read_their_operator_and_operand() {
+    assert_eq!(
+        (
+            unaries_in(EXPRESSIONS_KERML),
+            unaries_in(FILTERING_KERML),
+            unaries_in(VIEWS_EXAMPLE),
+        ),
+        (
+            vec![(SyntaxKind::Minus, "x".to_owned(), true)],
+            vec![(SyntaxKind::KwNot, "Type::isAbstract".to_owned(), true)],
+            vec![(SyntaxKind::KwNot, "(@Safety)".to_owned(), true)],
+        )
+    );
+}

@@ -15,7 +15,7 @@ use sv2_ast::{
     Import, ImportDeclaration, LibraryPackage, MemberPrefix, MembershipImport, MetadataDefinition,
     NamespaceFeatureMember, NamespaceImport, NonFeatureMember, OccurrenceDefinitionPrefix,
     OwnedAnnotation, Package, PackageMember, QualifiedName, RelationshipBody, RootNamespace,
-    UseCaseDefinition, VisibilityIndicator,
+    UnaryOperatorExpression, UseCaseDefinition, VisibilityIndicator,
 };
 use sv2_syntax::{SyntaxElement, SyntaxKind, SyntaxNode, SyntaxToken};
 
@@ -2819,6 +2819,96 @@ fn assert_binary_operator_expression_accessor(node: &SyntaxNode) {
     );
 }
 
+/// The token kinds of `UnaryOperator` (`KerML` 8.2.5.8.1), one per spelling.
+const UNARY_OPERATORS: [SyntaxKind; 4] = [
+    SyntaxKind::Plus,
+    SyntaxKind::Minus,
+    SyntaxKind::Tilde,
+    SyntaxKind::KwNot,
+];
+
+/// A `UnaryOperatorExpression`'s non-trivia elements, asserted to be exactly
+/// `UnaryOperator ArgumentMember EmptyResultMember` (`KerML` 8.2.5.8.1):
+/// `unary_operator_expression` (`crates/sv2-syntax/src/parser/expression.rs`) is entered
+/// only on the operator and builds both members whatever follows. One of each is what
+/// makes `operand`, `result` and `operator` taking the last equivalent mutations, and the
+/// operator standing first is what makes `operator` searching descendant tokens one.
+fn unary_operator_elements(node: &SyntaxNode) -> Vec<SyntaxElement> {
+    let elements: Vec<SyntaxElement> = node
+        .children_with_tokens()
+        .filter(|element| !sv2_syntax::is_trivia(element.kind()))
+        .collect();
+    let kinds: Vec<SyntaxKind> = elements.iter().map(SyntaxElement::kind).collect();
+    let operator = kinds.first().copied();
+    assert!(
+        operator.is_some_and(|operator| UNARY_OPERATORS.contains(&operator))
+            && operator.map(|operator| {
+                vec![
+                    operator,
+                    SyntaxKind::ArgumentMember,
+                    SyntaxKind::EmptyResultMember,
+                ]
+            }) == Some(kinds.clone()),
+        "a UnaryOperatorExpression's elements are not the production's, at {:?}: {kinds:?}",
+        node.text_range()
+    );
+    elements
+}
+
+/// What `UnaryOperatorExpression` must satisfy at every node, whatever the tree: the cast
+/// contract, and the differential against the node's own elements, whose shape
+/// [`unary_operator_elements`] asserts. The members are raw (no views yet); the operator is
+/// the node's own token.
+fn assert_unary_operator_expression_accessor(node: &SyntaxNode) {
+    let view = UnaryOperatorExpression::cast(node.clone());
+    assert_eq!(
+        view.is_some(),
+        node.kind() == SyntaxKind::UnaryOperatorExpression,
+        "UnaryOperatorExpression::cast disagreed with node.kind() at {:?} {:?}",
+        node.kind(),
+        node.text_range()
+    );
+    let Some(view) = view else {
+        return;
+    };
+    assert_eq!(
+        view.syntax(),
+        node,
+        "UnaryOperatorExpression::syntax did not return the node it was cast from, at {:?}",
+        node.text_range()
+    );
+    let elements = unary_operator_elements(node);
+    let node_at = |at: usize| {
+        elements
+            .get(at)
+            .and_then(|element| element.as_node().cloned())
+    };
+    assert_eq!(
+        (view.operator(), view.operand(), view.result()),
+        (
+            elements
+                .first()
+                .and_then(|element| element.as_token().cloned()),
+            node_at(1),
+            node_at(2),
+        ),
+        "a UnaryOperatorExpression accessor disagrees with the node's own elements, at {:?}",
+        node.text_range()
+    );
+    // `EmptyResultMember = ownedRelatedElement += EmptyFeature`, `EmptyFeature = { }`
+    // (`KerML` 8.2.5.8.1): the result slot holds nothing that is another result. With the
+    // result the node's last element, that is what makes `result` taking the LAST
+    // descendant `EmptyResultMember` an equivalent mutation. Only the slot is scanned.
+    assert!(
+        view.result().is_none_or(|result| result
+            .descendants()
+            .skip(1)
+            .all(|inner| inner.kind() != SyntaxKind::EmptyResultMember)),
+        "a UnaryOperatorExpression's result holds another result, at {:?}",
+        node.text_range()
+    );
+}
+
 /// What `ViewpointDefinition` must satisfy at every node, whatever the tree.
 fn assert_viewpoint_definition_accessor(node: &SyntaxNode) {
     assert_simple_definition(node, &simple_definitions::VIEWPOINT);
@@ -3996,6 +4086,7 @@ fn assert_expression_layer_accessors(node: &SyntaxNode) {
     assert_conditional_expression_accessor(node);
     assert_conditional_binary_operator_expression_accessor(node);
     assert_binary_operator_expression_accessor(node);
+    assert_unary_operator_expression_accessor(node);
 }
 
 fn sweep(paths: Vec<std::path::PathBuf>) -> usize {
