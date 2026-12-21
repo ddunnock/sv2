@@ -12,11 +12,11 @@ use sv2_ast::{
     AliasMember, AstNode, BinaryOperatorExpression, ClassificationExpression,
     ConditionalBinaryOperatorExpression, ConditionalExpression, ConjugatedPortDefinition,
     ConjugatedPortDefinitionMember, Definition, DefinitionPrefix, Dependency, ElementFilterMember,
-    EnumerationDefinition, ExtendedDefinition, ExtentExpression, Import, ImportDeclaration,
-    LibraryPackage, MemberPrefix, MembershipImport, MetaclassificationExpression,
-    MetadataDefinition, NamespaceFeatureMember, NamespaceImport, NonFeatureMember,
-    OccurrenceDefinitionPrefix, OwnedAnnotation, Package, PackageMember, QualifiedName,
-    RelationshipBody, RootNamespace, UnaryOperatorExpression, UseCaseDefinition,
+    EnumerationDefinition, ExtendedDefinition, ExtentExpression, Identification, Import,
+    ImportDeclaration, LibraryPackage, MemberPrefix, MembershipImport,
+    MetaclassificationExpression, MetadataDefinition, NamespaceFeatureMember, NamespaceImport,
+    NonFeatureMember, OccurrenceDefinitionPrefix, OwnedAnnotation, Package, PackageMember,
+    QualifiedName, RelationshipBody, RootNamespace, UnaryOperatorExpression, UseCaseDefinition,
     VisibilityIndicator,
 };
 use sv2_syntax::{SyntaxElement, SyntaxKind, SyntaxNode, SyntaxToken};
@@ -3210,6 +3210,79 @@ fn assert_extent_expression_accessor(node: &SyntaxNode) {
     );
 }
 
+/// An `Identification`'s parts, re-derived by walking its tokens the way `identification`
+/// (`crates/sv2-syntax/src/parser/namespace.rs`) builds them: an optional `<`, then if one
+/// was written an optional NAME and an optional `>`, then an optional NAME. Asserts every
+/// token is consumed by that walk, which is the production's exact shape
+/// (`Identification = ( '<' NAME '>' )? NAME?`, `KerML` 8.2.3.1), and that the node owns
+/// no child node. Returned as `(lt, short_name, gt, name)`.
+fn identification_parts(node: &SyntaxNode) -> [Option<SyntaxToken>; 4] {
+    let is_name = |token: &SyntaxToken| {
+        matches!(
+            token.kind(),
+            SyntaxKind::BasicName | SyntaxKind::UnrestrictedName
+        )
+    };
+    let tokens: Vec<SyntaxToken> = node
+        .children_with_tokens()
+        .filter_map(SyntaxElement::into_token)
+        .filter(|token| !sv2_syntax::is_trivia(token.kind()))
+        .collect();
+    let mut rest = tokens.iter().peekable();
+    let mut take =
+        |wanted: &dyn Fn(&SyntaxToken) -> bool| rest.next_if(|token| wanted(token)).cloned();
+    let lt = take(&|token| token.kind() == SyntaxKind::Lt);
+    let (short_name, gt) = if lt.is_some() {
+        (
+            take(&is_name),
+            take(&|token| token.kind() == SyntaxKind::Gt),
+        )
+    } else {
+        (None, None)
+    };
+    let name = take(&is_name);
+    assert!(
+        rest.next().is_none() && node.children().next().is_none(),
+        "an Identification holds more than the production's tokens, at {:?}: {tokens:?}",
+        node.text_range()
+    );
+    [lt, short_name, gt, name]
+}
+
+/// What `Identification` must satisfy at every node, whatever the tree: the cast contract,
+/// and the differential against [`identification_parts`], which re-derives the parts by
+/// the parser's own order rather than by the view's position rules.
+fn assert_identification_accessor(node: &SyntaxNode) {
+    let view = Identification::cast(node.clone());
+    assert_eq!(
+        view.is_some(),
+        node.kind() == SyntaxKind::Identification,
+        "Identification::cast disagreed with node.kind() at {:?} {:?}",
+        node.kind(),
+        node.text_range()
+    );
+    let Some(view) = view else {
+        return;
+    };
+    assert_eq!(
+        view.syntax(),
+        node,
+        "Identification::syntax did not return the node it was cast from, at {:?}",
+        node.text_range()
+    );
+    assert_eq!(
+        [
+            view.lt_token(),
+            view.short_name(),
+            view.gt_token(),
+            view.name()
+        ],
+        identification_parts(node),
+        "an Identification accessor disagrees with the parser's order, at {:?}",
+        node.text_range()
+    );
+}
+
 /// What `ViewpointDefinition` must satisfy at every node, whatever the tree.
 fn assert_viewpoint_definition_accessor(node: &SyntaxNode) {
     assert_simple_definition(node, &simple_definitions::VIEWPOINT);
@@ -3978,7 +4051,8 @@ fn assert_dependency_declaration_parts(
     assert_eq!(
         (
             view.declaration(),
-            view.identification(),
+            view.identification()
+                .map(|identification| identification.syntax().clone()),
             view.from_keyword(),
             view.to_keyword(),
         ),
@@ -4329,6 +4403,7 @@ fn assert_simple_definition_slots(
 /// Every per-kind assertion for the namespace layer: the root, members, imports, names and annotations, at one node.
 fn assert_namespace_layer_accessors(node: &SyntaxNode) {
     assert_root_namespace_accessor(node);
+    assert_identification_accessor(node);
     assert_import_accessor(node);
     assert_package_member_accessor(node);
     assert_alias_member_accessor(node);

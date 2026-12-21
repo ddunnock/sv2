@@ -227,6 +227,13 @@ fn measure_all_trees(counts: &mut Counts) {
                         "classification_expression: nested in a left operand",
                     );
                 }
+                // identification.rs, via its two hand-written cases: no tree in the
+                // repository writes a short name with nothing after it, which is why
+                // `name()` dropping its short-name exclusion survives the sweep and
+                // `identification/gt-and-name-missing.sysml` catches it; and none writes
+                // trivia inside the short-name brackets, which is why the token walk keeping
+                // trivia survives and a `tests/positive.rs` case catches it.
+                SyntaxKind::Identification => measure_identification(counts, &node),
                 SyntaxKind::PortDefinition
                     if node
                         .ancestors()
@@ -242,6 +249,34 @@ fn measure_all_trees(counts: &mut Counts) {
     // relationship_body.rs: "The most shared child in the crate so far ... under fourteen
     // different parent productions".
     counts.insert("relationship_body: parent kinds", body_parents.len());
+}
+
+/// `identification.rs`'s two zeros, at one identification.
+fn measure_identification(counts: &mut Counts, identification: &SyntaxNode) {
+    let elements: Vec<SyntaxKind> = identification
+        .children_with_tokens()
+        .map(|element| element.kind())
+        .collect();
+    let solid: Vec<SyntaxKind> = elements
+        .iter()
+        .copied()
+        .filter(|kind| !sv2_syntax::is_trivia(*kind))
+        .collect();
+    if solid.first() == Some(&SyntaxKind::Lt)
+        && solid.len() == 2
+        && solid.get(1).is_some_and(|kind| {
+            matches!(kind, SyntaxKind::BasicName | SyntaxKind::UnrestrictedName)
+        })
+    {
+        bump(counts, "identification: a short name with nothing after it");
+    }
+    if elements.first() == Some(&SyntaxKind::Lt)
+        && elements
+            .get(1)
+            .is_some_and(|kind| sv2_syntax::is_trivia(*kind))
+    {
+        bump(counts, "identification: trivia directly after `<`");
+    }
 }
 
 /// `visibility_indicator.rs`'s figures, at one indicator.
@@ -333,6 +368,8 @@ fn the_corpus_counts_the_doc_comments_argue_from_still_hold() {
             0,
         ),
         ("classification_expression: nested in a left operand", 0),
+        ("identification: a short name with nothing after it", 0),
+        ("identification: trivia directly after `<`", 0),
         ("root_namespace: an Error member in a rejection file", 64),
     ]
     .into_iter()
