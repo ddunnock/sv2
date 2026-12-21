@@ -1083,7 +1083,7 @@ fn the_packages_of_12a_dependency_each_report_their_own_declaration_and_body() {
         .map(|package| {
             package
                 .body()
-                .and_then(|body| body.first_token())
+                .and_then(|body| body.syntax().first_token())
                 .map(|token| token.kind())
         })
         .collect();
@@ -1143,7 +1143,10 @@ fn prefix_metadata_on_a_package_is_reported_in_source_order() {
         "the metadata is not the declaration"
     );
     assert_eq!(
-        package.body().map(|b| b.text().to_string()).as_deref(),
+        package
+            .body()
+            .map(|b| b.syntax().text().to_string())
+            .as_deref(),
         Some(";"),
         "and the body is the `;`"
     );
@@ -1193,7 +1196,7 @@ fn the_two_library_packages_of_14c_are_not_standard_and_close_their_own_bodies()
         .iter()
         .map(|library| {
             library.body().and_then(|body| {
-                let end = usize::from(body.text_range().end());
+                let end = usize::from(body.syntax().text_range().end());
                 let text = source.get(..end)?;
                 text.ends_with('}')
                     .then(|| text.bytes().filter(|&b| b == b'\n').count() + 1)
@@ -1281,7 +1284,7 @@ fn standard_and_prefix_metadata_are_each_library_packages_own() {
             .iter()
             .map(|library| library
                 .body()
-                .and_then(|body| body.first_token())
+                .and_then(|body| body.syntax().first_token())
                 .map(|t| t.kind()))
             .collect::<Vec<_>>(),
         [Some(SyntaxKind::LBrace), Some(SyntaxKind::Semicolon)],
@@ -5035,4 +5038,47 @@ fn the_package_declarations_of_classes_kerml_read_keyword_and_name() {
         )
     };
     assert_eq!(read, [package("Classes"), package("P")]);
+}
+
+/// `12a-Dependency.sysml`, read for its package bodies:
+///
+/// ```text
+///   line  1:  package '12a-Dependency' {
+///   line  3:      package 'Application Layer';
+///   line  4:      package 'Service Layer';
+///   line  5:      package 'Data Layer';
+///   lines 7-14:   two dependencies, three attributes, one dependency
+///   line 16:  }
+/// ```
+///
+/// `PackageBody = ';' | '{' PackageBodyElement* '}'` (`SysML` 8.2.2.5.1). The outer body
+/// is the braced form, closed, holding the nine elements of lines 3-14, each owned
+/// through a `PackageMember`; the three inner bodies are the `;` form, holding nothing.
+/// Chosen because it writes both forms in sixteen lines.
+#[test]
+fn the_package_bodies_of_12a_dependency_read_both_forms() {
+    let read: Vec<_> = tree_of(DEPENDENCY_12A)
+        .descendants()
+        .filter_map(sv2_ast::PackageBody::cast)
+        .map(|body| {
+            (
+                body.semicolon_token().is_some(),
+                body.l_brace_token().is_some(),
+                body.r_brace_token().is_some(),
+                body.members()
+                    .map(|member| member.kind())
+                    .collect::<Vec<_>>(),
+            )
+        })
+        .collect();
+    let semicolon = (true, false, false, Vec::new());
+    assert_eq!(
+        read,
+        [
+            (false, true, true, vec![SyntaxKind::PackageMember; 9]),
+            semicolon.clone(),
+            semicolon.clone(),
+            semicolon,
+        ]
+    );
 }

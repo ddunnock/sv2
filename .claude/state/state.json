@@ -1,7 +1,7 @@
 {
   "schema_version": 2,
   "generated": {
-    "regenerated_utc": "2026-12-21T20:54:37Z",
+    "regenerated_utc": "2026-12-21T21:09:05Z",
     "gates": {
       "vendor": "pass",
       "namespace": "pass",
@@ -27,16 +27,16 @@
     },
     "ast_coverage": {
       "declared": 463,
-      "implemented": 57,
-      "unimplemented": 406,
+      "implemented": 58,
+      "unimplemented": 405,
       "absent": 0,
       "unproved": 0,
       "unswept": 0,
       "stray": 0,
-      "percent": 12.3
+      "percent": 12.5
     },
     "tests": {
-      "unit": 933,
+      "unit": 935,
       "snapshots": 8,
       "corpus_files": 311,
       "negative_cases": 299,
@@ -50,14 +50,14 @@
       "vendor_total": 332
     },
     "commits": [
+      "7f386f3 Merge close-session-2026-12-21-3",
+      "96d6022 Close the session: 51 to 57 of 463, PackageBody next",
       "484fbf3 Merge ast-package-declaration",
       "11975b9 Add the PackageDeclaration accessor",
       "3c088f4 Merge ast-identification",
       "32cdcd1 Add the Identification accessor, ahead of PackageDeclaration",
       "fbda209 Merge ast-extent-expression",
-      "413076f Add the ExtentExpression accessor",
-      "082be19 Merge ast-metaclassification-expression",
-      "fc2b33d Add the MetaclassificationExpression accessor"
+      "413076f Add the ExtentExpression accessor"
     ]
   },
   "authored": {
@@ -78,7 +78,7 @@
       },
       {
         "id": "state-commits-fixed-point",
-        "question": "RESOLVED. regen_state.py recorded `git log --oneline -8` in the generated block and --check compared it, which has no fixed point: the commit carrying state.json cannot record its own hash, and amending only moves it. The gate was therefore red after every commit, for ever. Fixed by naming the compared measurements explicitly — COMPARED = (coverage, tests, pins) — and a pure is_stale() over them, with four tests including the one that says a new commit is not staleness. `commits` is still measured and written for whoever reads the block at session start; it is simply not evidence. Nothing else read it: not state_report.py, not the schema's required list. NOT weakened: coverage, tests and pins are still compared exactly as before, so an un-regenerated block after real work still fails.",
+        "question": "RESOLVED. regen_state.py recorded `git log --oneline -8` in the generated block and --check compared it, which has no fixed point: the commit carrying state.json cannot record its own hash, and amending only moves it. The gate was therefore red after every commit, for ever. Fixed by naming the compared measurements explicitly \u2014 COMPARED = (coverage, tests, pins) \u2014 and a pure is_stale() over them, with four tests including the one that says a new commit is not staleness. `commits` is still measured and written for whoever reads the block at session start; it is simply not evidence. Nothing else read it: not state_report.py, not the schema's required list. NOT weakened: coverage, tests and pins are still compared exactly as before, so an un-regenerated block after real work still fails.",
         "blocks": []
       },
       {
@@ -157,7 +157,7 @@
       },
       {
         "id": "script-tests-skipped",
-        "question": "RESOLVED on 2026-09-19. The gate's `script tests` step had been SKIPPED on this machine ('pytest not installed for python3.12', and under 3.11 before it), so no Python test suite ran in any gate, and validate_state.py only ever took its structural fallback. Homebrew's python3.12 is externally managed and refuses a pip install, so pytest and jsonschema are now a uv `dev` dependency group -- outside `[project]`, which keeps STD-001-PY §12's 'three keys and no dependencies' -- and gate.sh runs the script tests and validate_state.py under .venv/bin/python when it exists. Every check script still runs under the system python3.12, standard library only. First run: 454 passed, 1 skipped, including test_check_path_case.py and the test files the 3.12 move edited; the state schema check is now the full jsonschema one (1129 units). With .venv moved aside the gate falls back exactly as before -- tests skipped with a `uv sync` hint, schema structural -- and stays green, so it still runs where nothing is installed (STD-001-PY 2.2.0 §3.1).",
+        "question": "RESOLVED on 2026-09-19. The gate's `script tests` step had been SKIPPED on this machine ('pytest not installed for python3.12', and under 3.11 before it), so no Python test suite ran in any gate, and validate_state.py only ever took its structural fallback. Homebrew's python3.12 is externally managed and refuses a pip install, so pytest and jsonschema are now a uv `dev` dependency group -- outside `[project]`, which keeps STD-001-PY \u00a712's 'three keys and no dependencies' -- and gate.sh runs the script tests and validate_state.py under .venv/bin/python when it exists. Every check script still runs under the system python3.12, standard library only. First run: 454 passed, 1 skipped, including test_check_path_case.py and the test files the 3.12 move edited; the state schema check is now the full jsonschema one (1129 units). With .venv moved aside the gate falls back exactly as before -- tests skipped with a `uv sync` hint, schema structural -- and stays green, so it still runs where nothing is installed (STD-001-PY 2.2.0 \u00a73.1).",
         "blocks": []
       },
       {
@@ -390,7 +390,7 @@
       {
         "date": "2026-09-19",
         "gate": "green",
-        "summary": "Five commits: two repairing the repository, three moving the grammar. Coverage 166 to 167 of 558; acceptance unchanged at 46/253 .sysml and 17/58 .kerml, AS PREDICTED; rejection corpus 103 to 106. THE SESSION OPENED BLOCKED: the PreToolUse path guard fails closed without python3.11, which was not on PATH, so every Bash, Edit and Write was refused. Moved the repository to python3.12 (193e9f7), which STD-001-PY §12 had already planned for once 3.12 was installed: the hook shims, gate.sh, corpus-sweep.sh, grammar-preflight.sh, the mypy python_version pair in pyproject.toml and STD-001-PY (2.1.0) together, and every python3.11 string; shims tested with the interpreter present and absent per STD-003-SH §11. THEN THE GATE WAS RED on the frozen grammar, with a hash no commit produced. Cause, found by listing the index: since 3eaa618 two RETIRED grammar units were tracked beside live siblings whose names differ only by case, one file each on a case-insensitive disk, and a checkout had left the retired content on disk. Restoring the committed file did not help, because restoring one spelling overwrites the other. Fixed without re-freezing (the hash is still 0b9abe64f1f3ce2b): untracked the retired spellings and gated on case-folding path collisions (b3ae9e7); new pending decision [case-only-renames]. THEN InitialNodeMember (752ff41), `first X;`, SysML 8.2.2.17.1. Predicted before the code to buy ZERO corpus files, because all 11 files writing `first X;` go on to `then`, and it bought zero -- the second prediction of zero in a row to hold. `first` alone does not decide: SuccessionAsUsage and GuardedSuccession open on it too, so the lookahead reads past the whole QualifiedName and commits only on RelationshipBody's `;` or `{`. A test that asserted `first start;` was rejected -- by absence, as its own comment said -- was removed as its own commit (312fcfe) ahead of the implementation, per the tests rule. [comment-claim-checking] GAINED FOUR INSTANCES, two pre-existing (a false reachability claim that would have admitted `first` in requirement bodies had the new predicate trusted it; a wrong clause number) and two mine that the spec-conformance-reviewer caught before commit. NEW pending decisions: [wiki-receipts-vacuous] -- the `wiki receipts` check has been passing here without checking anything, and is RED when pointed at the wikis that do exist on this machine; [script-tests-skipped] -- pytest is not installed for 3.12, so no Python test suite ran in any gate. The next_step is REWRITTEN and smaller than the last one claimed: `then X;` needs an EMPTY SourceEnd and a ConnectorEnd over the existing OwnedReferenceSubsetting, not a connector-end layer."
+        "summary": "Five commits: two repairing the repository, three moving the grammar. Coverage 166 to 167 of 558; acceptance unchanged at 46/253 .sysml and 17/58 .kerml, AS PREDICTED; rejection corpus 103 to 106. THE SESSION OPENED BLOCKED: the PreToolUse path guard fails closed without python3.11, which was not on PATH, so every Bash, Edit and Write was refused. Moved the repository to python3.12 (193e9f7), which STD-001-PY \u00a712 had already planned for once 3.12 was installed: the hook shims, gate.sh, corpus-sweep.sh, grammar-preflight.sh, the mypy python_version pair in pyproject.toml and STD-001-PY (2.1.0) together, and every python3.11 string; shims tested with the interpreter present and absent per STD-003-SH \u00a711. THEN THE GATE WAS RED on the frozen grammar, with a hash no commit produced. Cause, found by listing the index: since 3eaa618 two RETIRED grammar units were tracked beside live siblings whose names differ only by case, one file each on a case-insensitive disk, and a checkout had left the retired content on disk. Restoring the committed file did not help, because restoring one spelling overwrites the other. Fixed without re-freezing (the hash is still 0b9abe64f1f3ce2b): untracked the retired spellings and gated on case-folding path collisions (b3ae9e7); new pending decision [case-only-renames]. THEN InitialNodeMember (752ff41), `first X;`, SysML 8.2.2.17.1. Predicted before the code to buy ZERO corpus files, because all 11 files writing `first X;` go on to `then`, and it bought zero -- the second prediction of zero in a row to hold. `first` alone does not decide: SuccessionAsUsage and GuardedSuccession open on it too, so the lookahead reads past the whole QualifiedName and commits only on RelationshipBody's `;` or `{`. A test that asserted `first start;` was rejected -- by absence, as its own comment said -- was removed as its own commit (312fcfe) ahead of the implementation, per the tests rule. [comment-claim-checking] GAINED FOUR INSTANCES, two pre-existing (a false reachability claim that would have admitted `first` in requirement bodies had the new predicate trusted it; a wrong clause number) and two mine that the spec-conformance-reviewer caught before commit. NEW pending decisions: [wiki-receipts-vacuous] -- the `wiki receipts` check has been passing here without checking anything, and is RED when pointed at the wikis that do exist on this machine; [script-tests-skipped] -- pytest is not installed for 3.12, so no Python test suite ran in any gate. The next_step is REWRITTEN and smaller than the last one claimed: `then X;` needs an EMPTY SourceEnd and a ConnectorEnd over the existing OwnedReferenceSubsetting, not a connector-end layer."
       },
       {
         "date": "2026-09-19",

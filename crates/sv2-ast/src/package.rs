@@ -5,6 +5,7 @@
 use sv2_syntax::{SyntaxKind, SyntaxNode};
 
 use crate::ast_node::AstNode;
+use crate::package_body::PackageBody;
 use crate::package_declaration::PackageDeclaration;
 
 /// A package, in either language.
@@ -20,8 +21,8 @@ use crate::package_declaration::PackageDeclaration;
 /// `NamespaceBodyElement`. A `SysML` package is owned through a `PackageMember`, a `KerML`
 /// one through a `NonFeatureMember`, and this view is the same for both.
 ///
-/// All three slots are children with node kinds of their own. The declaration has a view
-/// and is returned typed; the metadata and the body have none yet and are returned raw.
+/// All three slots are children with node kinds of their own. The declaration and the
+/// body have views and are returned typed; the metadata has none yet and is returned raw.
 /// When a view for one ships, the accessor here is upgraded to it in the same change
 /// (`.claude/rules/ast.md`, the delegation ripple).
 ///
@@ -74,8 +75,7 @@ impl Package {
 
     /// The `PackageBody`: a `;`, or the braced run of members.
     ///
-    /// Raw, because `PackageBody` has no view yet. Built whether or not either form was
-    /// written: `package_body` (`crates/sv2-syntax/src/parser/namespace.rs`) opens the
+    /// Built whether or not either form was written: `package_body` (`crates/sv2-syntax/src/parser/namespace.rs`) opens the
     /// node first and reports a missing `;` or `{` inside it, so a declaration with
     /// nothing after it has a zero-width body rather than none.
     ///
@@ -83,8 +83,9 @@ impl Package {
     /// the mutation survives the sweep — because the body is the last child and nothing
     /// before it can hold one, both of which `tests/sweep.rs` asserts; so preorder reaches
     /// this body before any nested inside it.
-    pub fn body(&self) -> Option<SyntaxNode> {
+    pub fn body(&self) -> Option<PackageBody> {
         self.child(SyntaxKind::PackageBody)
+            .and_then(PackageBody::cast)
     }
 
     /// The first direct child of `kind`.

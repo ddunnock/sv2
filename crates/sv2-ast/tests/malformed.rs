@@ -1412,7 +1412,7 @@ fn a_bare_hash_before_a_package_is_not_its_prefix_metadata() {
     // 3b. and Outer's slots are its own: its body is the one holding the damage.
     assert_eq!(
         error.and_then(|error| error.parent()),
-        outer.body(),
+        outer.body().map(|body| body.syntax().clone()),
         "the Error is inside Outer's body, which Outer still reports"
     );
     assert_eq!(
@@ -1541,7 +1541,7 @@ fn metadata_written_before_library_is_not_the_library_packages() {
     );
     assert_eq!(
         error.and_then(|error| error.parent()),
-        outer.body(),
+        outer.body().map(|body| body.syntax().clone()),
         "the Error is inside Outer's body, which Outer still reports"
     );
 }
@@ -1978,14 +1978,12 @@ fn assert_the_body_holds_the_error_then_the_member(
         return;
     };
     assert_eq!(
-        body.children()
-            .map(|child| child.kind())
-            .collect::<Vec<_>>(),
+        body.members().map(|child| child.kind()).collect::<Vec<_>>(),
         [SyntaxKind::Error, SyntaxKind::PackageMember],
         "the Error beside the member, not inside it"
     );
     let element = body
-        .children()
+        .members()
         .find_map(PackageMember::cast)
         .and_then(|member| member.element());
     assert_eq!(
@@ -2082,14 +2080,12 @@ fn assert_the_body_holds_the_error_then_the_attribute(
         return;
     };
     assert_eq!(
-        body.children()
-            .map(|child| child.kind())
-            .collect::<Vec<_>>(),
+        body.members().map(|child| child.kind()).collect::<Vec<_>>(),
         [SyntaxKind::Error, SyntaxKind::PackageMember],
         "the Error beside the member, not inside it"
     );
     let element = body
-        .children()
+        .members()
         .find_map(PackageMember::cast)
         .and_then(|member| member.element());
     assert_eq!(
@@ -3519,7 +3515,7 @@ fn a_package_declaration_does_not_take_a_keyword_for_its_name() {
                             text(identification.name()),
                         )
                     }),
-                package.body().map(|body| body.text().to_string()),
+                package.body().map(|body| body.syntax().text().to_string()),
             )
         })
         .collect();
@@ -3552,6 +3548,68 @@ fn a_package_declaration_does_not_take_a_keyword_for_its_name() {
         )
         .into_iter()
         .collect::<Vec<_>>()
+    );
+}
+
+const PACKAGE_BODY_R_BRACE_MISSING: &str =
+    include_str!("malformed/package-body/r-brace-missing.sysml");
+
+/// `package-body/r-brace-missing.sysml`: `package A {`, two whole members, then end of
+/// file. The fixture's header states the recovery and cites the parser for it.
+#[test]
+fn an_unclosed_package_body_keeps_its_members_and_reports_the_brace() {
+    let parse = trees::parsed(PACKAGE_BODY_R_BRACE_MISSING, Language::SysMl);
+    let packages: Vec<Package> = parse
+        .syntax()
+        .descendants()
+        .filter_map(Package::cast)
+        .collect();
+    let name = |package: &Package| {
+        package
+            .declaration()
+            .and_then(|declaration| declaration.identification())
+            .and_then(|identification| identification.name())
+            .map(|name| name.text().to_owned())
+    };
+    let body = |package: &Package| {
+        package.body().map(|body| {
+            (
+                body.semicolon_token().is_some(),
+                body.l_brace_token().is_some(),
+                body.r_brace_token().is_some(),
+                body.members()
+                    .map(|member| member.text().to_string())
+                    .collect::<Vec<_>>(),
+            )
+        })
+    };
+    // 1, 2 and 3: A's body opened, both members in it, no `}` invented; B whole.
+    assert_eq!(
+        packages
+            .iter()
+            .map(|package| (name(package), body(package)))
+            .collect::<Vec<_>>(),
+        [
+            (
+                Some("A".to_owned()),
+                Some((
+                    false,
+                    true,
+                    false,
+                    vec!["package B;".to_owned(), "part x;".to_owned()]
+                )),
+            ),
+            (Some("B".to_owned()), Some((true, false, false, Vec::new()))),
+        ]
+    );
+    // 2. reported once, at the end of the file.
+    assert_eq!(
+        parse
+            .errors()
+            .iter()
+            .map(|error| usize::from(error.range().start()))
+            .collect::<Vec<_>>(),
+        [PACKAGE_BODY_R_BRACE_MISSING.len()]
     );
 }
 
