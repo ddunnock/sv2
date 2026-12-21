@@ -5218,3 +5218,193 @@ fn a_filter_package_inside_a_condition_is_not_a_member_of_the_outer_one() {
         "the outer filter package holds its one bracket; the inner holds its own"
     );
 }
+
+/// What a feature case compares of each `Feature`: its prefix, keyword, metadata member,
+/// declaration, value part and body, each as text and empty where absent.
+type FeatureSummary = (String, String, String, String, String, String);
+
+/// The `Feature`s in `root` whose declaration is written as one of `names`, in document
+/// order, read through the view.
+fn features_named(root: &SyntaxNode, names: &[&str]) -> Vec<FeatureSummary> {
+    let text = |node: Option<SyntaxNode>| node.map(|n| n.text().to_string()).unwrap_or_default();
+    root.descendants()
+        .filter_map(sv2_ast::Feature::cast)
+        .filter(|feature| {
+            feature
+                .declaration()
+                .is_some_and(|declaration| names.contains(&declaration.text().to_string().as_str()))
+        })
+        .map(|feature| {
+            (
+                text(feature.prefix()),
+                feature
+                    .feature_keyword()
+                    .map(|keyword| keyword.text().to_owned())
+                    .unwrap_or_default(),
+                text(feature.prefix_metadata_member()),
+                text(feature.declaration()),
+                text(feature.value_part()),
+                text(feature.body()),
+            )
+        })
+        .collect()
+}
+
+/// `MetadataTest.kerml` writes both forms of `Feature`'s first alternative, side by side,
+/// and a feature with a braced body:
+///
+/// ```text
+///   line 33:  private #Classified #Security feature z1;
+///   line 34:  abstract #Classified z2;
+///   line 36:  feature z {
+///   line 37:      #Security #Classified metadata Classified { ... }
+///   line 40:  }
+/// ```
+///
+/// ```text
+/// Feature = ( FeaturePrefix ( 'feature' | PrefixMetadataMember ) FeatureDeclaration?
+///           | ( EndFeaturePrefix | BasicFeaturePrefix ) FeatureDeclaration
+///           ) ValuePart? TypeBody
+/// FeaturePrefix = ( EndFeaturePrefix OwnedCrossFeatureMember? | BasicFeaturePrefix )
+///                 PrefixMetadataMember*
+/// ```
+///
+/// (`KerML` 8.2.4.3.1; `private` is the membership's `MemberPrefix`, 8.2.3.4.1, and not
+/// the feature's). `z1` writes its keyword, so both `#`s are the prefix's. `z2` writes no
+/// keyword, and the second alternative's prefix takes no `#`, so `#Classified` is the one
+/// in the keyword's place and the prefix is `abstract` alone. `z`'s body holds metadata
+/// with `#`s of its own, none of them `z`'s.
+#[test]
+fn the_features_of_metadata_test_carry_their_keyword_or_a_metadata_member_in_its_place() {
+    let root = tree_of("vendor/corpus/kerml/src/examples/Simple Tests/MetadataTest.kerml");
+    let read = features_named(&root, &["z1", "z2", "z"]);
+    let row = |prefix: &str, keyword: &str, metadata: &str, name: &str| {
+        (
+            prefix.to_owned(),
+            keyword.to_owned(),
+            metadata.to_owned(),
+            name.to_owned(),
+            String::new(),
+        )
+    };
+    let without_body: Vec<_> = read
+        .iter()
+        .map(|(prefix, keyword, metadata, name, value, _)| {
+            (
+                prefix.clone(),
+                keyword.clone(),
+                metadata.clone(),
+                name.clone(),
+                value.clone(),
+            )
+        })
+        .collect();
+    assert_eq!(
+        without_body,
+        [
+            row("#Classified #Security", "feature", "", "z1"),
+            row("abstract", "", "#Classified", "z2"),
+            row("", "feature", "", "z"),
+        ],
+        "z1 has its keyword and two prefix `#`s; z2 a `#` in the keyword's place; z neither"
+    );
+    let bodies: Vec<(bool, bool)> = read
+        .iter()
+        .map(|row| (row.5 == ";", row.5.starts_with('{') && row.5.ends_with('}')))
+        .collect();
+    assert_eq!(
+        bodies,
+        [(true, false), (true, false), (false, true)],
+        "z1 and z2 end with `;`; z's body is its braces"
+    );
+}
+
+/// `ProductSelection_N_ary.kerml` writes six end features declared `cart:
+/// ShoppingCart[1]`, four of them with cross features, whose declarations stand between
+/// the `end` and the `feature`:
+///
+/// ```text
+///   line  9:  end [0..1] feature cart: ShoppingCart[1];
+///   line 16:  end inCart[0..1] feature cart: ShoppingCart[1];
+///   line 23:  end feature cart: ShoppingCart[1] { member feature inCart[0..1]; }
+///   line 67:  end [0..1] feature cart: ShoppingCart[1];
+///   line 73:  end inCart1 [0..1] feature cart: ShoppingCart[1];
+///   line 79:  end feature cart: ShoppingCart[1] { member feature inCart1[0..1]; }
+/// ```
+///
+/// `FeaturePrefix = ( EndFeaturePrefix OwnedCrossFeatureMember? | ... )` and
+/// `OwnedCrossFeature = BasicFeaturePrefix FeatureDeclaration` (`KerML` 8.2.4.3.1). So
+/// `[0..1]`, `inCart[0..1]` and `inCart1 [0..1]` are cross features inside the prefix,
+/// each a declaration of its own, and the feature's declaration is the one after its
+/// keyword. Lines 23 and 79 write the cross feature as a body member instead, so their
+/// prefix is the `end` alone and the `inCart` declaration is inside the body.
+#[test]
+fn an_end_feature_declares_what_follows_its_keyword_not_its_cross_feature() {
+    let root = tree_of(
+        "vendor/corpus/kerml/src/examples/Association Examples/ProductSelection_N_ary.kerml",
+    );
+    let read: Vec<(String, String, String, String, String, Option<char>)> =
+        features_named(&root, &["cart: ShoppingCart[1]"])
+            .into_iter()
+            .map(|(prefix, keyword, metadata, name, value, body)| {
+                (prefix, keyword, metadata, name, value, body.chars().next())
+            })
+            .collect();
+    let row = |prefix: &str, body: char| {
+        (
+            prefix.to_owned(),
+            "feature".to_owned(),
+            String::new(),
+            "cart: ShoppingCart[1]".to_owned(),
+            String::new(),
+            Some(body),
+        )
+    };
+    assert_eq!(
+        read,
+        [
+            row("end [0..1]", ';'),
+            row("end inCart[0..1]", ';'),
+            row("end", '{'),
+            row("end [0..1]", ';'),
+            row("end inCart1 [0..1]", ';'),
+            row("end", '{'),
+        ],
+        "a cross feature is the prefix's; the declaration is `cart: ShoppingCart[1]`"
+    );
+}
+
+/// `Features.kerml` writes the value part in three features of one classifier:
+///
+/// ```text
+///   line 57:  derived var feature vin[1] = identifier;
+///   line 61:  var feature w = v.vin;
+///   line 63:  feature x = vin;
+/// ```
+///
+/// `ValuePart = FeatureValue`, `FeatureValue = ( '=' | ... ) OwnedExpression` (`SysML`
+/// 8.2.2.6.2, which `KerML`'s `Feature` writes as `ValuePart?`, 8.2.4.3.1): after the
+/// declaration and before the body.
+#[test]
+fn the_features_of_features_kerml_carry_their_value_between_declaration_and_body() {
+    let root = tree_of("vendor/corpus/kerml/src/examples/Simple Tests/Features.kerml");
+    let row = |prefix: &str, name: &str, value: &str| {
+        (
+            prefix.to_owned(),
+            "feature".to_owned(),
+            String::new(),
+            name.to_owned(),
+            value.to_owned(),
+            ";".to_owned(),
+        )
+    };
+    assert_eq!(
+        features_named(&root, &["vin[1]", "w", "x"]),
+        [
+            row("derived var", "vin[1]", "= identifier"),
+            row("var", "w", "= v.vin"),
+            row("", "x", "= vin"),
+        ],
+        "each value is `= <expression>`, between the declaration and the `;`"
+    );
+}

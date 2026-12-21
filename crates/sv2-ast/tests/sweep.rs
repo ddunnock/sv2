@@ -12,8 +12,8 @@ use sv2_ast::{
     AliasMember, AstNode, BinaryOperatorExpression, ClassificationExpression,
     ConditionalBinaryOperatorExpression, ConditionalExpression, ConjugatedPortDefinition,
     ConjugatedPortDefinitionMember, Definition, DefinitionPrefix, Dependency, ElementFilterMember,
-    EnumerationDefinition, ExtendedDefinition, ExtentExpression, FilterPackage, Identification,
-    Import, ImportDeclaration, LibraryPackage, MemberPrefix, MembershipImport,
+    EnumerationDefinition, ExtendedDefinition, ExtentExpression, Feature, FilterPackage,
+    Identification, Import, ImportDeclaration, LibraryPackage, MemberPrefix, MembershipImport,
     MetaclassificationExpression, MetadataDefinition, NamespaceFeatureMember, NamespaceImport,
     NonFeatureMember, OccurrenceDefinitionPrefix, OwnedAnnotation, Package, PackageBody,
     PackageDeclaration, PackageMember, QualifiedName, RelationshipBody, RootNamespace,
@@ -4685,6 +4685,106 @@ fn assert_filter_package_accessor(node: &SyntaxNode) {
     );
 }
 
+/// The slots of one `Feature`, re-derived from its children in order (`KerML` 8.2.4.3.1):
+/// `FeaturePrefix ( 'feature' | PrefixMetadataMember )? FeatureDeclaration? ValuePart?
+/// TypeBody`, trivia skipped. Panics, naming the node, if the children are not that shape.
+#[expect(
+    clippy::type_complexity,
+    reason = "test support only; one tuple per slot reads plainer than a struct used once"
+)]
+fn feature_slots(
+    node: &SyntaxNode,
+) -> (
+    Option<SyntaxNode>,
+    Option<SyntaxToken>,
+    Option<SyntaxNode>,
+    Option<SyntaxNode>,
+    Option<SyntaxNode>,
+    Option<SyntaxNode>,
+) {
+    let mut rest = node
+        .children_with_tokens()
+        .filter(|element| !sv2_syntax::is_trivia(element.kind()))
+        .peekable();
+    let mut take = |kind: SyntaxKind| rest.next_if(|element| element.kind() == kind);
+    let prefix = take(SyntaxKind::FeaturePrefix).and_then(SyntaxElement::into_node);
+    let keyword = take(SyntaxKind::KwFeature).and_then(SyntaxElement::into_token);
+    let metadata = if keyword.is_none() {
+        take(SyntaxKind::PrefixMetadataMember).and_then(SyntaxElement::into_node)
+    } else {
+        None
+    };
+    let declaration = take(SyntaxKind::FeatureDeclaration).and_then(SyntaxElement::into_node);
+    let value = take(SyntaxKind::ValuePart).and_then(SyntaxElement::into_node);
+    let body = take(SyntaxKind::TypeBody).and_then(SyntaxElement::into_node);
+    let left: Vec<SyntaxKind> = rest.map(|element| element.kind()).collect();
+    assert!(
+        prefix.is_some() && body.is_some() && left.is_empty(),
+        "a feature is a prefix, its keyword or `#`, a declaration, a value and a body, at \
+         {:?}; left over: {left:?}",
+        node.text_range()
+    );
+    // The second alternative writes neither the keyword nor a `#`, and then its
+    // declaration is required (8.2.4.3.1): `end;` is no feature.
+    assert!(
+        keyword.is_some() || metadata.is_some() || declaration.is_some(),
+        "a feature with neither `feature` nor a `#` must declare something, at {:?}",
+        node.text_range()
+    );
+    (prefix, keyword, metadata, declaration, value, body)
+}
+
+/// What `Feature` must satisfy at every node, whatever the tree (`KerML` 8.2.4.3.1). Every
+/// slot is raw, having no view yet, and the keyword is a token.
+fn assert_feature_accessor(node: &SyntaxNode) {
+    let is_feature = node.kind() == SyntaxKind::Feature;
+    let cast = Feature::cast(node.clone());
+    assert_eq!(
+        cast.is_some(),
+        is_feature,
+        "Feature::cast disagreed with node.kind() at {:?} {:?}",
+        node.kind(),
+        node.text_range()
+    );
+    let Some(feature) = cast else {
+        return;
+    };
+
+    // (a) round trip.
+    assert_eq!(
+        feature.syntax(),
+        node,
+        "Feature::syntax did not return the node it was cast from, at {:?}",
+        node.text_range()
+    );
+
+    // (b) the shape, and (c) the differential: each accessor returns exactly the slot
+    // re-derived by position.
+    let read = || {
+        (
+            feature.prefix(),
+            feature.feature_keyword(),
+            feature.prefix_metadata_member(),
+            feature.declaration(),
+            feature.value_part(),
+            feature.body(),
+        )
+    };
+    assert_eq!(
+        read(),
+        feature_slots(node),
+        "a Feature accessor disagrees with the slot written, at {:?}",
+        node.text_range()
+    );
+
+    // (d) idempotent.
+    assert_eq!(
+        read(),
+        read(),
+        "a Feature accessor disagreed with itself between two calls"
+    );
+}
+
 /// Every per-kind assertion for the namespace layer: the root, members, imports, names and annotations, at one node.
 fn assert_namespace_layer_accessors(node: &SyntaxNode) {
     assert_root_namespace_accessor(node);
@@ -4745,6 +4845,12 @@ fn assert_definition_layer_accessors(node: &SyntaxNode) {
     assert_conjugated_port_definition_member_accessor(node);
 }
 
+/// Every per-kind assertion for the `KerML` core layer: features and the kinds built on them
+/// (`KerML` 8.2.4-8.2.5), at one node.
+fn assert_core_layer_accessors(node: &SyntaxNode) {
+    assert_feature_accessor(node);
+}
+
 /// Every per-kind assertion for the expression layer (`KerML` 8.2.5.8), at one node.
 fn assert_expression_layer_accessors(node: &SyntaxNode) {
     assert_conditional_expression_accessor(node);
@@ -4768,6 +4874,7 @@ fn sweep(paths: Vec<std::path::PathBuf>) -> usize {
             assert_namespace_layer_accessors(&node);
             assert_definition_layer_accessors(&node);
             assert_expression_layer_accessors(&node);
+            assert_core_layer_accessors(&node);
             visited += 1;
         }
     }
