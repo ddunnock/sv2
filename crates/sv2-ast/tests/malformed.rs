@@ -9,12 +9,12 @@ use sv2_ast::{
     AliasMember, AstNode, AttributeDefinition, BinaryOperatorExpression, ClassificationExpression,
     ConditionalBinaryOperatorExpression, ConditionalExpression, ConjugatedPortDefinition,
     ConjugatedPortDefinitionMember, Definition, DefinitionPrefix, Dependency, ElementFilterMember,
-    EnumerationDefinition, ExtendedDefinition, ExtentExpression, FilterPackage, Identification,
-    Import, LibraryPackage, MemberPrefix, MembershipImport, MetaclassificationExpression,
-    MetadataDefinition, NamespaceFeatureMember, NamespaceImport, NonFeatureMember,
-    OccurrenceDefinitionPrefix, OwnedAnnotation, Package, PackageDeclaration, PackageMember,
-    PortDefinition, QualifiedName, RelationshipBody, RootNamespace, UnaryOperatorExpression,
-    UseCaseDefinition,
+    EnumerationDefinition, ExtendedDefinition, ExtentExpression, Feature, FilterPackage,
+    Identification, Import, LibraryPackage, MemberPrefix, MembershipImport,
+    MetaclassificationExpression, MetadataDefinition, NamespaceFeatureMember, NamespaceImport,
+    NonFeatureMember, OccurrenceDefinitionPrefix, OwnedAnnotation, Package, PackageBody,
+    PackageDeclaration, PackageMember, PortDefinition, QualifiedName, RelationshipBody,
+    RootNamespace, UnaryOperatorExpression, UseCaseDefinition,
 };
 use sv2_syntax::{Language, SyntaxKind, SyntaxNode, SyntaxToken};
 
@@ -4940,4 +4940,77 @@ fn a_sysml_filter_with_an_unclosed_condition_ends_at_its_one_member() {
 
     // 2b and 3.
     assert_unclosed_condition_reported(source, &parse);
+}
+
+/// `feature/body-missing.kerml`: `feature f`, then `feature g;`. The header states what it
+/// pins and where the outcome comes from.
+#[test]
+fn a_feature_with_no_body_keeps_a_zero_width_body_and_the_next_feature_is_whole() {
+    let source = include_str!("malformed/feature/body-missing.kerml");
+    let parse = trees::parsed(source, Language::KerMl);
+    let root = parse.syntax();
+
+    // 1, 2a and 3. two features, each with its keyword and declaration; the first body is
+    // empty text, the second `;`.
+    let read: Vec<(Option<String>, Option<String>, Option<String>)> = root
+        .descendants()
+        .filter_map(Feature::cast)
+        .map(|feature| {
+            (
+                feature
+                    .feature_keyword()
+                    .map(|keyword| keyword.text().to_owned()),
+                feature
+                    .declaration()
+                    .map(|declaration| declaration.text().to_string()),
+                feature.body().map(|body| body.text().to_string()),
+            )
+        })
+        .collect();
+    let row = |name: &str, body: &str| {
+        (
+            Some("feature".to_owned()),
+            Some(name.to_owned()),
+            Some(body.to_owned()),
+        )
+    };
+    assert_eq!(
+        read,
+        [row("f", ""), row("g", ";")],
+        "the first body is present and empty; the second feature is whole"
+    );
+
+    // 2b. the empty body holds no token at all, and that was reported, once, at the second
+    // `feature`.
+    let first_body = root
+        .descendants()
+        .find_map(Feature::cast)
+        .and_then(|feature| feature.body());
+    assert_eq!(
+        first_body.map(|body| body.children_with_tokens().count()),
+        Some(0),
+        "the zero-width body holds nothing"
+    );
+    let second = source
+        .find("\tfeature g;")
+        .map(|line| line + 1)
+        .unwrap_or_default();
+    assert_eq!(
+        error_ranges(&parse)
+            .iter()
+            .map(|range| usize::from(range.start()))
+            .collect::<Vec<_>>(),
+        [second],
+        "one diagnostic, at the second `feature`: {:?}",
+        parse.errors()
+    );
+
+    // 3. the package body still holds both members.
+    assert_eq!(
+        root.descendants()
+            .find_map(PackageBody::cast)
+            .map(|body| body.members().count()),
+        Some(2),
+        "both features are still members of the package body"
+    );
 }
