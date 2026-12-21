@@ -2386,6 +2386,11 @@ fn assert_view_definition_accessor(node: &SyntaxNode) {
     assert_simple_definition(node, &simple_definitions::VIEW);
 }
 
+/// What `InterfaceDefinition` must satisfy at every node, whatever the tree.
+fn assert_interface_definition_accessor(node: &SyntaxNode) {
+    assert_simple_definition(node, &simple_definitions::INTERFACE);
+}
+
 /// What `ViewpointDefinition` must satisfy at every node, whatever the tree.
 fn assert_viewpoint_definition_accessor(node: &SyntaxNode) {
     assert_simple_definition(node, &simple_definitions::VIEWPOINT);
@@ -3556,6 +3561,7 @@ fn sweep(paths: Vec<std::path::PathBuf>) -> usize {
             assert_state_definition_accessor(&node);
             assert_metadata_definition_accessor(&node);
             assert_extended_definition_accessor(&node);
+            assert_interface_definition_accessor(&node);
             visited += 1;
         }
     }
