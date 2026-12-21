@@ -6,6 +6,7 @@
 use sv2_syntax::{SyntaxElement, SyntaxKind, SyntaxNode};
 
 use crate::ast_node::AstNode;
+use crate::filter_package::FilterPackage;
 use crate::qualified_name::QualifiedName;
 
 /// One namespace import, the second alternative of `ImportDeclaration`.
@@ -27,8 +28,7 @@ use crate::qualified_name::QualifiedName;
 /// name and `**` lie inside the filter package and are not this node's. Every filter in the
 /// corpus wraps a recursive *membership* import, `vehicle::**[@Safety]`.
 ///
-/// The name is a child with a view of its own, so it is returned typed. The filter
-/// package has a kind of its own and no view yet, so it is returned raw until it has one.
+/// Both children have views of their own, so both are returned typed.
 // node: NamespaceImport
 pub struct NamespaceImport(SyntaxNode);
 
@@ -63,17 +63,14 @@ impl NamespaceImport {
 
     /// The `FilterPackage` imported, in the second alternative. `None` in the first.
     ///
-    /// A raw `SyntaxNode` of kind `FilterPackage`, because that kind has no view yet. It
-    /// holds the filtered import's declaration (in `SysML` wrapped in a
-    /// `FilterPackageImport`) and then one `FilterPackageMember` per `[...]`.
+    /// It holds the filtered import's declaration (in `SysML` wrapped in a
+    /// `FilterPackageImport`) and then one `FilterPackageMember` per `[...]`; ask it.
     ///
     /// Read from the direct children. Reading descendants cannot be observed: the sweep
     /// asserts the node holds one child, and that a `QualifiedName` holds tokens only, so
     /// the first `FilterPackage` beneath the node is always its child.
-    pub fn filter_package(&self) -> Option<SyntaxNode> {
-        self.0
-            .children()
-            .find(|child| child.kind() == SyntaxKind::FilterPackage)
+    pub fn filter_package(&self) -> Option<FilterPackage> {
+        self.0.children().find_map(FilterPackage::cast)
     }
 
     /// Whether `::**` is written after the `::*`: `isRecursive`, which imports the

@@ -9,8 +9,8 @@ use sv2_ast::{
     AliasMember, AstNode, AttributeDefinition, BinaryOperatorExpression, ClassificationExpression,
     ConditionalBinaryOperatorExpression, ConditionalExpression, ConjugatedPortDefinition,
     ConjugatedPortDefinitionMember, Definition, DefinitionPrefix, Dependency, ElementFilterMember,
-    EnumerationDefinition, ExtendedDefinition, ExtentExpression, Identification, Import,
-    LibraryPackage, MemberPrefix, MembershipImport, MetaclassificationExpression,
+    EnumerationDefinition, ExtendedDefinition, ExtentExpression, FilterPackage, Identification,
+    Import, LibraryPackage, MemberPrefix, MembershipImport, MetaclassificationExpression,
     MetadataDefinition, NamespaceFeatureMember, NamespaceImport, NonFeatureMember,
     OccurrenceDefinitionPrefix, OwnedAnnotation, Package, PackageDeclaration, PackageMember,
     PortDefinition, QualifiedName, RelationshipBody, RootNamespace, UnaryOperatorExpression,
@@ -4845,4 +4845,99 @@ fn a_basic_prefix_after_an_extension_keyword_begins_no_extended_definition() {
 
     // 2b and 3. A's statement is one Error, reported once; the package's member is B's.
     assert_one_statement_error_beside_one_extended(&parse, "#X abstract def A;");
+}
+
+/// What a malformed filter-package case compares of each `FilterPackage`: its `KerML`
+/// declaration and its `SysML` `FilterPackageImport` as text, and its members as text.
+type FilterPackageSummary = (Option<String>, Option<String>, Vec<String>);
+
+/// Every `FilterPackage` in `root`, read through its view.
+fn filter_packages(root: &SyntaxNode) -> Vec<FilterPackageSummary> {
+    root.descendants()
+        .filter_map(FilterPackage::cast)
+        .map(|filter| {
+            (
+                filter
+                    .declaration()
+                    .map(|declaration| declaration.syntax().text().to_string()),
+                filter
+                    .filter_package_import()
+                    .map(|import| import.text().to_string()),
+                filter
+                    .members()
+                    .map(|member| member.text().to_string())
+                    .collect(),
+            )
+        })
+        .collect()
+}
+
+/// The two halves every `filter-package/condition-unclosed` case asserts beyond the
+/// filter packages themselves: one diagnostic, at the first `;`, where the `]` was
+/// expected (2b); and both imports still ending in their `;` bodies (3).
+fn assert_unclosed_condition_reported(source: &str, parse: &sv2_syntax::Parse) {
+    let semicolon = source
+        .find("\tpublic import A::**[@S;")
+        .map(|line| line + "\tpublic import A::**[@S".len())
+        .unwrap_or_default();
+    assert_eq!(
+        error_ranges(parse)
+            .iter()
+            .map(|range| usize::from(range.start()))
+            .collect::<Vec<_>>(),
+        [semicolon],
+        "one diagnostic, at the `;` where the `]` was expected: {:?}",
+        parse.errors()
+    );
+    assert_eq!(
+        imports(&parse.syntax())
+            .iter()
+            .map(|import| import.body().map(|body| body.syntax().text().to_string()))
+            .collect::<Vec<_>>(),
+        [Some(";".to_owned()), Some(";".to_owned())],
+        "both imports keep their `;` bodies"
+    );
+}
+
+/// `filter-package/condition-unclosed.kerml`: `public import A::**[@S;`, then `public
+/// import B::**[@T];`, as `KerML`. The header states what it pins and where the outcome
+/// comes from.
+#[test]
+fn a_kerml_filter_with_an_unclosed_condition_ends_at_its_one_member() {
+    let source = include_str!("malformed/filter-package/condition-unclosed.kerml");
+    let parse = trees::parsed(source, Language::KerMl);
+
+    // 1, 2a and 3. two filter packages, each with its own declaration: the first holds the
+    // one member written, with no `]`; the second is whole.
+    let declared =
+        |name: &str, member: &str| (Some(name.to_owned()), None, vec![member.to_owned()]);
+    assert_eq!(
+        filter_packages(&parse.syntax()),
+        [declared("A::**", "[@S"), declared("B::**", "[@T]")],
+        "the first filter package ends at its unclosed member; the second is whole"
+    );
+
+    // 2b and 3.
+    assert_unclosed_condition_reported(source, &parse);
+}
+
+/// `filter-package/condition-unclosed.sysml`: the same text as `SysML`. The header states
+/// what it pins and where the outcome comes from.
+#[test]
+fn a_sysml_filter_with_an_unclosed_condition_ends_at_its_one_member() {
+    let source = include_str!("malformed/filter-package/condition-unclosed.sysml");
+    let parse = trees::parsed(source, Language::SysMl);
+
+    // 1, 2a and 3. two filter packages whose imports are `FilterPackageImport`s, none
+    // with a declaration of its own.
+    let imported =
+        |name: &str, member: &str| (None, Some(name.to_owned()), vec![member.to_owned()]);
+    assert_eq!(
+        filter_packages(&parse.syntax()),
+        [imported("A::**", "[@S"), imported("B::**", "[@T]")],
+        "the first filter package ends at its unclosed member; the second is whole"
+    );
+
+    // 2b and 3.
+    assert_unclosed_condition_reported(source, &parse);
 }
