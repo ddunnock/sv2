@@ -4778,3 +4778,67 @@ fn a_classification_nested_in_a_left_operand_lends_the_outer_nothing() {
         ]
     );
 }
+
+const METADATA_TEST_KERML: &str =
+    "vendor/corpus/kerml/src/examples/Simple Tests/MetadataTest.kerml";
+
+/// Every `MetaclassificationExpression` in the pinned file `relative`, in preorder: its
+/// operand, its operator's kind, its type member's kind and text, and whether it has its
+/// result.
+fn metaclassifications_in(relative: &str) -> Vec<(String, SyntaxKind, SyntaxKind, String, bool)> {
+    let text =
+        |node: Option<SyntaxNode>| node.map(|node| node.text().to_string()).unwrap_or_default();
+    tree_of(relative)
+        .descendants()
+        .filter_map(sv2_ast::MetaclassificationExpression::cast)
+        .map(|expression| {
+            let member = expression.type_member();
+            (
+                text(expression.operand()),
+                expression
+                    .operator()
+                    .map_or(SyntaxKind::Error, |operator| operator.kind()),
+                member.as_ref().map_or(SyntaxKind::Error, SyntaxNode::kind),
+                text(member),
+                expression.result().is_some(),
+            )
+        })
+        .collect()
+}
+
+/// `Classifications.kerml` and `MetadataTest.kerml`, read for their metaclassification
+/// expressions:
+///
+/// ```text
+///   Classifications.kerml line  7:  b = x meta KerML::Feature;
+///   MetadataTest.kerml    line 50:      SS meta KerML::Type else CC meta KerML::Class;
+/// ```
+///
+/// `MetaclassificationExpression = MetadataArgumentMember (MetaclassificationTestOperator
+/// TypeReferenceMember | MetaCastOperator TypeResultMember) EmptyResultMember` (`KerML`
+/// 8.2.5.8.1). Each is a `meta` cast, so each owns a `TypeResultMember`, and its left
+/// operand is the name written before `meta`; line 50's two are the branches of one
+/// conditional, then branch first. The corpus writes no `@@`; the malformed case's second
+/// line is the only one.
+#[test]
+fn the_metaclassification_expressions_of_the_corpus_read_operand_operator_and_type() {
+    let cast = |operand: &str, name: &str| {
+        (
+            operand.to_owned(),
+            SyntaxKind::KwMeta,
+            SyntaxKind::TypeResultMember,
+            name.to_owned(),
+            true,
+        )
+    };
+    assert_eq!(
+        (
+            metaclassifications_in(CLASSIFICATIONS_KERML),
+            metaclassifications_in(METADATA_TEST_KERML),
+        ),
+        (
+            vec![cast("x", "KerML::Feature")],
+            vec![cast("SS", "KerML::Type"), cast("CC", "KerML::Class")],
+        )
+    );
+}

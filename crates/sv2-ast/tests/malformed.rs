@@ -10,10 +10,10 @@ use sv2_ast::{
     ConditionalBinaryOperatorExpression, ConditionalExpression, ConjugatedPortDefinition,
     ConjugatedPortDefinitionMember, Definition, DefinitionPrefix, Dependency, ElementFilterMember,
     EnumerationDefinition, ExtendedDefinition, Import, LibraryPackage, MemberPrefix,
-    MembershipImport, MetadataDefinition, NamespaceFeatureMember, NamespaceImport,
-    NonFeatureMember, OccurrenceDefinitionPrefix, OwnedAnnotation, Package, PackageMember,
-    PortDefinition, QualifiedName, RelationshipBody, RootNamespace, UnaryOperatorExpression,
-    UseCaseDefinition,
+    MembershipImport, MetaclassificationExpression, MetadataDefinition, NamespaceFeatureMember,
+    NamespaceImport, NonFeatureMember, OccurrenceDefinitionPrefix, OwnedAnnotation, Package,
+    PackageMember, PortDefinition, QualifiedName, RelationshipBody, RootNamespace,
+    UnaryOperatorExpression, UseCaseDefinition,
 };
 use sv2_syntax::{Language, SyntaxKind, SyntaxNode};
 
@@ -3245,6 +3245,67 @@ fn a_classification_expression_with_no_type_has_a_zero_width_type_member() {
         offset_on_line(
             CLASSIFICATION_TYPE_MISSING,
             "\tattribute x = a istype ;",
+            ";"
+        )
+        .into_iter()
+        .collect::<Vec<_>>()
+    );
+}
+
+const METACLASSIFICATION_TYPE_MISSING: &str =
+    include_str!("malformed/metaclassification-expression/type-missing.sysml");
+
+/// `metaclassification-expression/type-missing.sysml`: `a meta ;`, then a whole `b @@ C`.
+/// The fixture's header states the recovery and cites the parser for it.
+#[test]
+fn a_metaclassification_expression_with_no_type_has_a_zero_width_type_member() {
+    let parse = trees::parsed(METACLASSIFICATION_TYPE_MISSING, Language::SysMl);
+    let text = |node: Option<SyntaxNode>| node.map(|node| node.text().to_string());
+    // 1, 2 and 3: two expressions; x's type member empty, the rest of x whole; y whole.
+    let read: Vec<_> = parse
+        .syntax()
+        .descendants()
+        .filter_map(MetaclassificationExpression::cast)
+        .map(|expression| {
+            (
+                text(expression.operand()),
+                expression
+                    .operator()
+                    .map(|operator| (operator.kind(), operator.text().to_owned())),
+                expression
+                    .type_member()
+                    .map(|member| (member.kind(), member.text().to_string())),
+                expression.result().is_some(),
+            )
+        })
+        .collect();
+    assert_eq!(
+        read,
+        [
+            (
+                Some("a".to_owned()),
+                Some((SyntaxKind::KwMeta, "meta".to_owned())),
+                Some((SyntaxKind::TypeResultMember, String::new())),
+                true,
+            ),
+            (
+                Some("b".to_owned()),
+                Some((SyntaxKind::AtAt, "@@".to_owned())),
+                Some((SyntaxKind::TypeReferenceMember, "C".to_owned())),
+                true,
+            ),
+        ]
+    );
+    // 2. reported once, on the `;` where the type should be.
+    assert_eq!(
+        parse
+            .errors()
+            .iter()
+            .map(|error| usize::from(error.range().start()))
+            .collect::<Vec<_>>(),
+        offset_on_line(
+            METACLASSIFICATION_TYPE_MISSING,
+            "\tattribute x = a meta ;",
             ";"
         )
         .into_iter()
