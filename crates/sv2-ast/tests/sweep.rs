@@ -15,9 +15,9 @@ use sv2_ast::{
     EnumerationDefinition, ExtendedDefinition, ExtentExpression, Identification, Import,
     ImportDeclaration, LibraryPackage, MemberPrefix, MembershipImport,
     MetaclassificationExpression, MetadataDefinition, NamespaceFeatureMember, NamespaceImport,
-    NonFeatureMember, OccurrenceDefinitionPrefix, OwnedAnnotation, Package, PackageDeclaration,
-    PackageMember, QualifiedName, RelationshipBody, RootNamespace, UnaryOperatorExpression,
-    UseCaseDefinition, VisibilityIndicator,
+    NonFeatureMember, OccurrenceDefinitionPrefix, OwnedAnnotation, Package, PackageBody,
+    PackageDeclaration, PackageMember, QualifiedName, RelationshipBody, RootNamespace,
+    UnaryOperatorExpression, UseCaseDefinition, VisibilityIndicator,
 };
 use sv2_syntax::{SyntaxElement, SyntaxKind, SyntaxNode, SyntaxToken};
 
@@ -1499,14 +1499,14 @@ fn assert_package_accessor(node: &SyntaxNode) {
             package
                 .declaration()
                 .map(|declaration| declaration.syntax().clone()),
-            package.body()
+            package.body().map(|body| body.syntax().clone())
         ),
         (
             package.prefix_metadata().collect::<Vec<_>>(),
             package
                 .declaration()
                 .map(|declaration| declaration.syntax().clone()),
-            package.body()
+            package.body().map(|body| body.syntax().clone())
         ),
         "a Package accessor disagreed with itself between two calls"
     );
@@ -1557,7 +1557,7 @@ fn assert_package_slots(node: &SyntaxNode, package: &Package) {
                     .declaration()
                     .map(|declaration| declaration.syntax().clone())
             )
-            .chain(package.body())
+            .chain(package.body().map(|body| body.syntax().clone()))
             .collect::<Vec<_>>(),
         expected,
         "prefix_metadata(), declaration() and body() are not this node's children, \
@@ -1613,7 +1613,7 @@ fn assert_library_package_accessor(node: &SyntaxNode) {
             library
                 .declaration()
                 .map(|declaration| declaration.syntax().clone()),
-            library.body()
+            library.body().map(|body| body.syntax().clone())
         ),
         (
             library.is_standard(),
@@ -1621,7 +1621,7 @@ fn assert_library_package_accessor(node: &SyntaxNode) {
             library
                 .declaration()
                 .map(|declaration| declaration.syntax().clone()),
-            library.body()
+            library.body().map(|body| body.syntax().clone())
         ),
         "a LibraryPackage accessor disagreed with itself between two calls"
     );
@@ -1702,7 +1702,7 @@ fn assert_library_package_slots(node: &SyntaxNode, library: &LibraryPackage) {
                     .declaration()
                     .map(|declaration| declaration.syntax().clone())
             )
-            .chain(library.body())
+            .chain(library.body().map(|body| body.syntax().clone()))
             .collect::<Vec<_>>(),
         expected,
         "prefix_metadata(), declaration() and body() are not this node's children, \
@@ -3354,6 +3354,94 @@ fn assert_package_declaration_accessor(node: &SyntaxNode) {
     );
 }
 
+/// A `PackageBody`'s own `;`, `{` and `}`, each re-derived by its position in the node's
+/// own tokens, which are asserted to be one of nothing (neither form written), `;`, `{`
+/// (unclosed) or `{` `}` (`SysML` 8.2.2.5.1, `KerML` 8.2.5.13, with `package_body` in
+/// `crates/sv2-syntax/src/parser/namespace.rs` for the two recovery shapes). At most one of
+/// each is what makes the view's token helper taking the last an equivalent mutation.
+fn package_body_tokens(node: &SyntaxNode) -> [Option<SyntaxToken>; 3] {
+    let tokens: Vec<SyntaxToken> = node
+        .children_with_tokens()
+        .filter_map(SyntaxElement::into_token)
+        .filter(|token| !sv2_syntax::is_trivia(token.kind()))
+        .collect();
+    let kinds: Vec<SyntaxKind> = tokens.iter().map(SyntaxToken::kind).collect();
+    assert!(
+        matches!(
+            kinds.as_slice(),
+            [] | [SyntaxKind::Semicolon | SyntaxKind::LBrace]
+                | [SyntaxKind::LBrace, SyntaxKind::RBrace]
+        ),
+        "a PackageBody's own tokens are not the production's, at {:?}: {kinds:?}",
+        node.text_range()
+    );
+    let at = |index: usize, kind: SyntaxKind| {
+        tokens
+            .get(index)
+            .filter(|token| token.kind() == kind)
+            .cloned()
+    };
+    [
+        at(0, SyntaxKind::Semicolon),
+        at(0, SyntaxKind::LBrace),
+        at(1, SyntaxKind::RBrace),
+    ]
+}
+
+/// What `PackageBody` must satisfy at every node, whatever the tree: the cast contract;
+/// the differential against [`package_body_tokens`], which asserts the token shape; that every member
+/// stands after the `{` and before the `}`, and none in the `;` form; and that `members()`
+/// is exactly the node's children, recovery `Error` nodes included (ADR-0002).
+fn assert_package_body_accessor(node: &SyntaxNode) {
+    let view = PackageBody::cast(node.clone());
+    assert_eq!(
+        view.is_some(),
+        node.kind() == SyntaxKind::PackageBody,
+        "PackageBody::cast disagreed with node.kind() at {:?} {:?}",
+        node.kind(),
+        node.text_range()
+    );
+    let Some(view) = view else {
+        return;
+    };
+    assert_eq!(
+        view.syntax(),
+        node,
+        "PackageBody::syntax did not return the node it was cast from, at {:?}",
+        node.text_range()
+    );
+    let [semicolon, l_brace, r_brace] = package_body_tokens(node);
+    assert_eq!(
+        (
+            view.semicolon_token(),
+            view.l_brace_token(),
+            view.r_brace_token(),
+            view.members().collect::<Vec<_>>(),
+        ),
+        (
+            semicolon,
+            l_brace,
+            r_brace,
+            node.children().collect::<Vec<_>>(),
+        ),
+        "a PackageBody accessor disagrees with the node's own elements, at {:?}",
+        node.text_range()
+    );
+    let members_inside = node.children().all(|member| {
+        let range = member.text_range();
+        view.l_brace_token()
+            .is_some_and(|brace| brace.text_range().end() <= range.start())
+            && view
+                .r_brace_token()
+                .is_none_or(|brace| range.end() <= brace.text_range().start())
+    });
+    assert!(
+        members_inside,
+        "a PackageBody member stands outside its braces, at {:?}",
+        node.text_range()
+    );
+}
+
 /// What `ViewpointDefinition` must satisfy at every node, whatever the tree.
 fn assert_viewpoint_definition_accessor(node: &SyntaxNode) {
     assert_simple_definition(node, &simple_definitions::VIEWPOINT);
@@ -4476,6 +4564,7 @@ fn assert_namespace_layer_accessors(node: &SyntaxNode) {
     assert_root_namespace_accessor(node);
     assert_identification_accessor(node);
     assert_package_declaration_accessor(node);
+    assert_package_body_accessor(node);
     assert_import_accessor(node);
     assert_package_member_accessor(node);
     assert_alias_member_accessor(node);
