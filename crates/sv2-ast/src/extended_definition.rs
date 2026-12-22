@@ -6,6 +6,7 @@
 use sv2_syntax::{SyntaxElement, SyntaxKind, SyntaxNode, SyntaxToken};
 
 use crate::ast_node::AstNode;
+use crate::basic_definition_prefix::BasicDefinitionPrefix;
 use crate::definition::Definition;
 
 /// An extended definition.
@@ -30,8 +31,8 @@ use crate::definition::Definition;
 /// misplaced word is a missing node, `extension_keywords()` is never empty, and
 /// `def_keyword()` answers `None` on no tree this parser builds.
 ///
-/// `Definition` has a view and is returned typed. The basic prefix and the extension
-/// keywords have kinds of their own and no views yet, so they are returned raw until they
+/// `Definition` and the basic prefix have views and are returned typed. The extension
+/// keywords have a kind of their own and no view yet, so they are returned raw until they
 /// do.
 // node: ExtendedDefinition
 pub struct ExtendedDefinition(SyntaxNode);
@@ -55,17 +56,14 @@ impl AstNode for ExtendedDefinition {
 impl ExtendedDefinition {
     /// The `BasicDefinitionPrefix`, `abstract` or `variation`, when one is written.
     ///
-    /// A raw `SyntaxNode` of kind `BasicDefinitionPrefix`, because that kind has no view
-    /// yet. Which keyword it is belongs to that node: ask it for its token.
+    /// Typed: which keyword it is belongs to that node, so ask it.
     ///
     /// Read from the direct children. Taking the last cannot be observed, because the
     /// sweep asserts the node has at most one. Searching descendants is NOT equivalent: a
     /// node with no prefix of its own would answer one written in its body, and
     /// `tests/positive.rs` nests one that would, since no corpus tree does.
-    pub fn basic_prefix(&self) -> Option<SyntaxNode> {
-        self.0
-            .children()
-            .find(|child| child.kind() == SyntaxKind::BasicDefinitionPrefix)
+    pub fn basic_prefix(&self) -> Option<BasicDefinitionPrefix> {
+        self.0.children().find_map(BasicDefinitionPrefix::cast)
     }
 
     /// Each `DefinitionExtensionKeyword`, a `#X` user-defined keyword, in source order: at

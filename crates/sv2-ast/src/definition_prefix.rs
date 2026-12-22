@@ -6,6 +6,7 @@
 use sv2_syntax::{SyntaxKind, SyntaxNode};
 
 use crate::ast_node::AstNode;
+use crate::basic_definition_prefix::BasicDefinitionPrefix;
 
 /// The prefix an attribute or port definition opens with.
 ///
@@ -25,8 +26,9 @@ use crate::ast_node::AstNode;
 /// both (pinned by `tests/corpus_counts.rs`). An empty prefix is zero width, and both
 /// accessors answer absence.
 ///
-/// The node holds its slots and no token of its own. Both slots have kinds of their own
-/// and no view yet, so they are returned raw until they do.
+/// The node holds its slots and no token of its own. The basic prefix has a view and is
+/// returned typed; the extension keywords have no view yet, so they are returned raw
+/// until they do.
 // node: DefinitionPrefix
 pub struct DefinitionPrefix(SyntaxNode);
 
@@ -49,16 +51,13 @@ impl AstNode for DefinitionPrefix {
 impl DefinitionPrefix {
     /// The `BasicDefinitionPrefix`, `abstract` or `variation`, when one is written.
     ///
-    /// A raw `SyntaxNode` of kind `BasicDefinitionPrefix`, because that kind has no view
-    /// yet. Which keyword it is belongs to that node: ask it for its token.
+    /// Typed: which keyword it is belongs to that node, so ask it.
     ///
     /// The first direct child of the kind. Taking the last, or searching descendants,
     /// cannot be observed: `tests/sweep.rs` asserts the basic prefix comes first if at all,
     /// and that nothing beneath a slot is itself a slot.
-    pub fn basic_prefix(&self) -> Option<SyntaxNode> {
-        self.0
-            .children()
-            .find(|child| child.kind() == SyntaxKind::BasicDefinitionPrefix)
+    pub fn basic_prefix(&self) -> Option<BasicDefinitionPrefix> {
+        self.0.children().find_map(BasicDefinitionPrefix::cast)
     }
 
     /// Each `DefinitionExtensionKeyword` written, a `#X` user-defined keyword, in source

@@ -1630,7 +1630,9 @@ fn prefixes_of(relative: &str) -> Vec<PrefixReading> {
         .filter_map(sv2_ast::OccurrenceDefinitionPrefix::cast)
         .map(|prefix| {
             (
-                prefix.basic_prefix().map(|basic| basic.text().to_string()),
+                prefix
+                    .basic_prefix()
+                    .map(|basic| basic.syntax().text().to_string()),
                 prefix.is_individual(),
                 prefix.multiplicity().is_some(),
                 prefix
@@ -1760,7 +1762,9 @@ fn a_prefix_writes_its_slots_together_and_its_keywords_in_order() {
         .filter_map(sv2_ast::OccurrenceDefinitionPrefix::cast)
         .map(|prefix| {
             (
-                prefix.basic_prefix().map(|basic| basic.text().to_string()),
+                prefix
+                    .basic_prefix()
+                    .map(|basic| basic.syntax().text().to_string()),
                 prefix.is_individual(),
                 prefix.multiplicity().is_some(),
                 prefix
@@ -1802,7 +1806,9 @@ fn definition_prefixes_of(relative: &str) -> Vec<(Option<String>, Vec<String>)> 
         .filter_map(sv2_ast::DefinitionPrefix::cast)
         .map(|prefix| {
             (
-                prefix.basic_prefix().map(|basic| basic.text().to_string()),
+                prefix
+                    .basic_prefix()
+                    .map(|basic| basic.syntax().text().to_string()),
                 prefix
                     .extension_keywords()
                     .map(|keyword| keyword.text().to_string())
@@ -1867,7 +1873,9 @@ fn a_definition_prefix_writes_both_slots_and_its_keywords_in_order() {
         .filter_map(sv2_ast::DefinitionPrefix::cast)
         .map(|prefix| {
             (
-                prefix.basic_prefix().map(|basic| basic.text().to_string()),
+                prefix
+                    .basic_prefix()
+                    .map(|basic| basic.syntax().text().to_string()),
                 prefix
                     .extension_keywords()
                     .map(|keyword| keyword.text().to_string())
@@ -2048,7 +2056,7 @@ fn the_attribute_definitions_of_variation_definitions_read_their_keywords_prefix
                 attribute
                     .prefix()
                     .and_then(|prefix| prefix.basic_prefix())
-                    .map(|basic| basic.text().to_string()),
+                    .map(|basic| basic.syntax().text().to_string()),
                 attribute
                     .definition()
                     .and_then(|definition| definition.declaration())
@@ -2181,7 +2189,7 @@ fn the_item_definitions_of_item_test_read_their_keywords_prefix_and_definition()
                 item.def_keyword().map(|token| token.text().to_owned()),
                 item.prefix()
                     .and_then(|prefix| prefix.basic_prefix())
-                    .map(|basic| basic.text().to_string()),
+                    .map(|basic| basic.syntax().text().to_string()),
                 item.definition()
                     .and_then(|definition| definition.declaration())
                     .map(|declaration| declaration.text().to_string()),
@@ -2237,7 +2245,7 @@ fn the_connection_definitions_of_connection_test_read_their_keywords_prefix_and_
                 connection
                     .prefix()
                     .and_then(|prefix| prefix.basic_prefix())
-                    .map(|basic| basic.text().to_string()),
+                    .map(|basic| basic.syntax().text().to_string()),
                 connection
                     .definition()
                     .and_then(|definition| definition.declaration())
@@ -2274,7 +2282,7 @@ fn flow_definitions_of(relative: &str) -> Vec<SimpleDefinitionRead> {
                 flow.def_keyword().map(|token| token.text().to_owned()),
                 flow.prefix()
                     .and_then(|prefix| prefix.basic_prefix())
-                    .map(|basic| basic.text().to_string()),
+                    .map(|basic| basic.syntax().text().to_string()),
                 flow.definition()
                     .and_then(|definition| definition.declaration())
                     .map(|declaration| declaration.text().to_string()),
@@ -2356,7 +2364,7 @@ fn the_allocation_definitions_of_allocation_test_read_their_keywords_prefix_and_
                 allocation
                     .prefix()
                     .and_then(|prefix| prefix.basic_prefix())
-                    .map(|basic| basic.text().to_string()),
+                    .map(|basic| basic.syntax().text().to_string()),
                 allocation
                     .definition()
                     .and_then(|definition| definition.declaration())
@@ -2414,7 +2422,7 @@ fn the_rendering_definition_of_view_test_reads_its_keywords_prefix_and_definitio
                 rendering
                     .prefix()
                     .and_then(|prefix| prefix.basic_prefix())
-                    .map(|basic| basic.text().to_string()),
+                    .map(|basic| basic.syntax().text().to_string()),
                 rendering
                     .definition()
                     .and_then(|definition| definition.declaration())
@@ -2939,7 +2947,7 @@ fn individual_definitions_in(root: &SyntaxNode) -> Vec<IndividualDefinitionRead>
             (
                 individual
                     .basic_prefix()
-                    .map(|basic| basic.text().to_string()),
+                    .map(|basic| basic.syntax().text().to_string()),
                 individual
                     .individual_keyword()
                     .map(|token| token.text().to_owned()),
@@ -3107,7 +3115,7 @@ fn an_individual_definition_does_not_claim_the_slots_of_one_in_its_body() {
                     .map(|declaration| declaration.text().to_string()),
                 individual
                     .basic_prefix()
-                    .map(|basic| basic.text().to_string()),
+                    .map(|basic| basic.syntax().text().to_string()),
                 individual
                     .extension_keywords()
                     .map(|keyword| keyword.text().to_string())
@@ -3434,7 +3442,7 @@ fn calculation_definitions_of(relative: &str) -> Vec<CalculationDefinitionRead> 
                 calc.def_keyword().map(|token| token.text().to_owned()),
                 calc.prefix()
                     .and_then(|prefix| prefix.basic_prefix())
-                    .map(|basic| basic.text().to_string()),
+                    .map(|basic| basic.syntax().text().to_string()),
                 calc.declaration()
                     .map(|declaration| declaration.text().to_string()),
                 calc.body().as_ref().and_then(opening),
@@ -3510,7 +3518,7 @@ fn action_definitions_of(relative: &str) -> Vec<ActionDefinitionRead> {
                 prefix
                     .as_ref()
                     .and_then(sv2_ast::OccurrenceDefinitionPrefix::basic_prefix)
-                    .map(|basic| basic.text().to_string()),
+                    .map(|basic| basic.syntax().text().to_string()),
                 prefix
                     .as_ref()
                     .is_some_and(sv2_ast::OccurrenceDefinitionPrefix::is_individual),
@@ -3595,7 +3603,7 @@ fn analysis_case_definitions_of(relative: &str) -> Vec<ActionDefinitionRead> {
                 prefix
                     .as_ref()
                     .and_then(sv2_ast::OccurrenceDefinitionPrefix::basic_prefix)
-                    .map(|basic| basic.text().to_string()),
+                    .map(|basic| basic.syntax().text().to_string()),
                 prefix
                     .as_ref()
                     .is_some_and(sv2_ast::OccurrenceDefinitionPrefix::is_individual),
@@ -3685,7 +3693,7 @@ fn verification_case_definitions_of(relative: &str) -> Vec<ActionDefinitionRead>
                 prefix
                     .as_ref()
                     .and_then(sv2_ast::OccurrenceDefinitionPrefix::basic_prefix)
-                    .map(|basic| basic.text().to_string()),
+                    .map(|basic| basic.syntax().text().to_string()),
                 prefix
                     .as_ref()
                     .is_some_and(sv2_ast::OccurrenceDefinitionPrefix::is_individual),
@@ -4477,7 +4485,7 @@ fn extended_definitions_in(root: &SyntaxNode) -> Vec<ExtendedDefinitionRead> {
             (
                 extended
                     .basic_prefix()
-                    .map(|prefix| prefix.text().to_string()),
+                    .map(|prefix| prefix.syntax().text().to_string()),
                 extended
                     .extension_keywords()
                     .map(|keyword| keyword.text().to_string())
@@ -6147,5 +6155,64 @@ fn the_representations_of_textual_representation_test_sysml_have_the_kerml_shape
             representation_row(None, "\"alf\"", SET_X_BODY),
         ],
         "two textual representations"
+    );
+}
+
+/// Every basic definition prefix under `root`, in preorder: its `abstract` and its
+/// `variation`, as text.
+fn basic_definition_prefixes(root: &SyntaxNode) -> Vec<[Option<String>; 2]> {
+    let token = |token: Option<SyntaxToken>| token.map(|t| t.text().to_owned());
+    root.descendants()
+        .filter_map(sv2_ast::BasicDefinitionPrefix::cast)
+        .map(|prefix| {
+            [
+                token(prefix.abstract_keyword()),
+                token(prefix.variation_keyword()),
+            ]
+        })
+        .collect()
+}
+
+/// `VariabilityTest.sysml` writes `variation` seven times, twice on a definition:
+///
+/// ```text
+///   line 8:   variation part def V :> P {
+///   line 23:  variation action def A {
+/// ```
+///
+/// and five times on a usage (`variation part v`, `variation use case uc1`, `variation
+/// analysis a1`, `variation verification v1`, `variation requirement r`). Only the first
+/// two are `BasicDefinitionPrefix = isAbstract ?= 'abstract' | isVariation ?=
+/// 'variation'` (`SysML` 8.2.2.6.1); a usage's `variation` is `BasicUsagePrefix`'s
+/// (8.2.2.6.2), a different production. So exactly two prefixes, each `variation`.
+#[test]
+fn the_basic_definition_prefixes_of_variability_test_sysml_are_the_two_definitions() {
+    let root = tree_of("vendor/corpus/sysml/src/examples/Simple Tests/VariabilityTest.sysml");
+    assert_eq!(
+        basic_definition_prefixes(&root),
+        [
+            [None, Some("variation".to_owned())],
+            [None, Some("variation".to_owned())],
+        ],
+        "two `variation` definitions; the usages' `variation` is not this production"
+    );
+}
+
+/// `ConnectionTest.sysml` writes the other alternative, twice:
+///
+/// ```text
+///   line 31:  abstract connection def C {
+///   line 57:  abstract flow def F;
+/// ```
+#[test]
+fn the_basic_definition_prefixes_of_connection_test_sysml_are_abstract() {
+    let root = tree_of("vendor/corpus/sysml/src/examples/Simple Tests/ConnectionTest.sysml");
+    assert_eq!(
+        basic_definition_prefixes(&root),
+        [
+            [Some("abstract".to_owned()), None],
+            [Some("abstract".to_owned()), None],
+        ],
+        "two `abstract` definitions"
     );
 }

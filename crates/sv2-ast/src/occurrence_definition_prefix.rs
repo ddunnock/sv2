@@ -6,6 +6,7 @@
 use sv2_syntax::{SyntaxElement, SyntaxKind, SyntaxNode};
 
 use crate::ast_node::AstNode;
+use crate::basic_definition_prefix::BasicDefinitionPrefix;
 
 /// The prefix every occurrence definition opens with.
 ///
@@ -27,8 +28,9 @@ use crate::ast_node::AstNode;
 /// is the ordinary shape, not a defect: it is zero width, and every accessor below answers
 /// absence.
 ///
-/// Its slot children all have kinds of their own and none has a view yet, so they are
-/// returned raw until they do. `individual` is this node's own token.
+/// Its slot children all have kinds of their own. The basic prefix has a view and is
+/// returned typed; the others have none yet, so they are returned raw until they do.
+/// `individual` is this node's own token.
 // node: OccurrenceDefinitionPrefix
 pub struct OccurrenceDefinitionPrefix(SyntaxNode);
 
@@ -51,10 +53,9 @@ impl AstNode for OccurrenceDefinitionPrefix {
 impl OccurrenceDefinitionPrefix {
     /// The `BasicDefinitionPrefix`, `abstract` or `variation`, when one is written.
     ///
-    /// A raw `SyntaxNode` of kind `BasicDefinitionPrefix`, because that kind has no view
-    /// yet. Which keyword it is belongs to that node: ask it for its token.
-    pub fn basic_prefix(&self) -> Option<SyntaxNode> {
-        self.child(SyntaxKind::BasicDefinitionPrefix)
+    /// Typed: which keyword it is belongs to that node, so ask it.
+    pub fn basic_prefix(&self) -> Option<BasicDefinitionPrefix> {
+        self.0.children().find_map(BasicDefinitionPrefix::cast)
     }
 
     /// Whether `individual` is written in this prefix: `isIndividual`.

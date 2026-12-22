@@ -9,16 +9,17 @@ mod simple_definitions;
 mod trees;
 
 use sv2_ast::{
-    AliasMember, AstNode, BinaryOperatorExpression, BindingConnector, ClassificationExpression,
-    Comment, ConditionalBinaryOperatorExpression, ConditionalExpression, ConjugatedPortDefinition,
-    ConjugatedPortDefinitionMember, Connector, Definition, DefinitionPrefix, Dependency,
-    Documentation, ElementFilterMember, EnumerationDefinition, ExtendedDefinition,
-    ExtentExpression, Feature, FilterPackage, Identification, Import, ImportDeclaration,
-    LibraryPackage, MemberPrefix, MembershipImport, MetaclassificationExpression,
-    MetadataDefinition, NamespaceFeatureMember, NamespaceImport, NonFeatureMember,
-    OccurrenceDefinitionPrefix, OwnedAnnotation, Package, PackageBody, PackageDeclaration,
-    PackageMember, QualifiedName, RelationshipBody, RootNamespace, Step, Succession,
-    TextualRepresentation, UnaryOperatorExpression, UseCaseDefinition, VisibilityIndicator,
+    AliasMember, AstNode, BasicDefinitionPrefix, BinaryOperatorExpression, BindingConnector,
+    ClassificationExpression, Comment, ConditionalBinaryOperatorExpression, ConditionalExpression,
+    ConjugatedPortDefinition, ConjugatedPortDefinitionMember, Connector, Definition,
+    DefinitionPrefix, Dependency, Documentation, ElementFilterMember, EnumerationDefinition,
+    ExtendedDefinition, ExtentExpression, Feature, FilterPackage, Identification, Import,
+    ImportDeclaration, LibraryPackage, MemberPrefix, MembershipImport,
+    MetaclassificationExpression, MetadataDefinition, NamespaceFeatureMember, NamespaceImport,
+    NonFeatureMember, OccurrenceDefinitionPrefix, OwnedAnnotation, Package, PackageBody,
+    PackageDeclaration, PackageMember, QualifiedName, RelationshipBody, RootNamespace, Step,
+    Succession, TextualRepresentation, UnaryOperatorExpression, UseCaseDefinition,
+    VisibilityIndicator,
 };
 use sv2_syntax::{SyntaxElement, SyntaxKind, SyntaxNode, SyntaxToken};
 
@@ -2049,8 +2050,8 @@ fn assert_owned_annotation_accessor(node: &SyntaxNode) {
     );
 }
 
-/// What `OccurrenceDefinitionPrefix` must satisfy at every node, whatever the tree. Its
-/// children are all raw (`BasicDefinitionPrefix`, `EmptyMultiplicityMember` and
+/// What `OccurrenceDefinitionPrefix` must satisfy at every node, whatever the tree. The
+/// basic prefix is typed; the other children are raw (`EmptyMultiplicityMember` and
 /// `DefinitionExtensionKeyword` have no views yet); `individual` is read as a bool.
 fn assert_occurrence_definition_prefix_accessor(node: &SyntaxNode) {
     let is_prefix = node.kind() == SyntaxKind::OccurrenceDefinitionPrefix;
@@ -2090,7 +2091,7 @@ fn assert_occurrence_definition_prefix_slots(
     // (c) the differential, each slot against the children of its kind, unfiltered.
     assert_eq!(
         (
-            prefix.basic_prefix(),
+            prefix.basic_prefix().map(|basic| basic.syntax().clone()),
             prefix.multiplicity(),
             prefix.extension_keywords().collect::<Vec<_>>(),
         ),
@@ -2192,8 +2193,82 @@ fn assert_occurrence_definition_prefix_order(node: &SyntaxNode) {
     );
 }
 
-/// What `DefinitionPrefix` must satisfy at every node, whatever the tree. Both slots are
-/// raw (`BasicDefinitionPrefix` and `DefinitionExtensionKeyword` have no views yet).
+/// What `BasicDefinitionPrefix` must satisfy at every node, whatever the tree (`SysML`
+/// 8.2.2.6.1). Both slots are the node's own tokens.
+#[expect(
+    clippy::panic,
+    reason = "test support only: a shape the production does not admit is the sweep failing"
+)]
+fn assert_basic_definition_prefix_accessor(node: &SyntaxNode) {
+    let cast = BasicDefinitionPrefix::cast(node.clone());
+    assert_eq!(
+        cast.is_some(),
+        node.kind() == SyntaxKind::BasicDefinitionPrefix,
+        "BasicDefinitionPrefix::cast disagreed with node.kind() at {:?} {:?}",
+        node.kind(),
+        node.text_range()
+    );
+    let Some(prefix) = cast else {
+        return;
+    };
+
+    // (a) round trip.
+    assert_eq!(
+        prefix.syntax(),
+        node,
+        "BasicDefinitionPrefix::syntax did not return the node it was cast from, at {:?}",
+        node.text_range()
+    );
+
+    // (b) the shape: `isAbstract ?= 'abstract' | isVariation ?= 'variation'` is one
+    // keyword, and the node holds that keyword and nothing else, no child node and no
+    // second token. This is what makes reading descendant tokens, or the last of a kind,
+    // an equivalent mutation of the view's token reads.
+    let elements: Vec<SyntaxElement> = node
+        .children_with_tokens()
+        .filter(|element| !sv2_syntax::is_trivia(element.kind()))
+        .collect();
+    let keyword = match elements.as_slice() {
+        [SyntaxElement::Token(token)]
+            if matches!(
+                token.kind(),
+                SyntaxKind::KwAbstract | SyntaxKind::KwVariation
+            ) =>
+        {
+            token.clone()
+        }
+        _ => panic!(
+            "a basic definition prefix is one `abstract` or `variation`, at {:?}: {:?}",
+            node.text_range(),
+            elements.iter().map(SyntaxElement::kind).collect::<Vec<_>>()
+        ),
+    };
+
+    // (c) the differential: the keyword written answers its own accessor and the other
+    // answers nothing.
+    let is_abstract = keyword.kind() == SyntaxKind::KwAbstract;
+    let read = || (prefix.abstract_keyword(), prefix.variation_keyword());
+    assert_eq!(
+        read(),
+        if is_abstract {
+            (Some(keyword.clone()), None)
+        } else {
+            (None, Some(keyword.clone()))
+        },
+        "a BasicDefinitionPrefix accessor disagrees with the keyword written, at {:?}",
+        node.text_range()
+    );
+
+    // (d) idempotent.
+    assert_eq!(
+        read(),
+        read(),
+        "a BasicDefinitionPrefix accessor disagreed with itself between two calls"
+    );
+}
+
+/// What `DefinitionPrefix` must satisfy at every node, whatever the tree. The basic prefix
+/// is typed; the extension keywords are raw (`DefinitionExtensionKeyword` has no view yet).
 fn assert_definition_prefix_accessor(node: &SyntaxNode) {
     let is_prefix = node.kind() == SyntaxKind::DefinitionPrefix;
     let cast = DefinitionPrefix::cast(node.clone());
@@ -2222,7 +2297,7 @@ fn assert_definition_prefix_accessor(node: &SyntaxNode) {
     // (c) the differential, unfiltered, and zero width exactly when both slots are empty.
     assert_eq!(
         (
-            prefix.basic_prefix(),
+            prefix.basic_prefix().map(|basic| basic.syntax().clone()),
             prefix.extension_keywords().collect::<Vec<_>>()
         ),
         (
@@ -3827,8 +3902,8 @@ struct ExtendedShape {
 ///
 /// Written out rather than through [`assert_simple_definition`]: `ExtendedDefinition =
 /// BasicDefinitionPrefix? DefinitionExtensionKeyword+ 'def' Definition` (`SysML` 8.2.2.27)
-/// has no prefix node and no kind keyword. The basic prefix and the extension keywords are
-/// raw, having no views; the `Definition` is typed; `def` is the node's own token.
+/// has no prefix node and no kind keyword. The extension keywords are raw, having no view;
+/// the basic prefix and the `Definition` are typed; `def` is the node's own token.
 fn assert_extended_definition_accessor(node: &SyntaxNode) {
     let view = ExtendedDefinition::cast(node.clone());
     assert_eq!(
@@ -3849,7 +3924,7 @@ fn assert_extended_definition_accessor(node: &SyntaxNode) {
     );
     assert_eq!(
         ExtendedShape {
-            basic_prefix: view.basic_prefix(),
+            basic_prefix: view.basic_prefix().map(|basic| basic.syntax().clone()),
             extension_keywords: view.extension_keywords().collect(),
             def_keyword: view.def_keyword(),
             definition: view
@@ -4391,8 +4466,8 @@ struct IndividualShape {
 }
 
 /// What `IndividualDefinition` must satisfy at every node, whatever the tree. The
-/// `Definition` is typed; the slots and the multiplicity are raw, having no views; the
-/// keywords are the node's own tokens.
+/// `Definition` and the basic prefix are typed; the extension keywords and the
+/// multiplicity are raw, having no views; the keywords are the node's own tokens.
 fn assert_individual_definition_accessor(node: &SyntaxNode) {
     let view = sv2_ast::IndividualDefinition::cast(node.clone());
     assert_eq!(
@@ -4413,7 +4488,7 @@ fn assert_individual_definition_accessor(node: &SyntaxNode) {
     );
     assert_eq!(
         IndividualShape {
-            basic_prefix: view.basic_prefix(),
+            basic_prefix: view.basic_prefix().map(|basic| basic.syntax().clone()),
             individual_keyword: view.individual_keyword(),
             extension_keywords: view.extension_keywords().collect(),
             def_keyword: view.def_keyword(),
@@ -5631,6 +5706,7 @@ fn assert_namespace_layer_accessors(node: &SyntaxNode) {
 fn assert_definition_layer_accessors(node: &SyntaxNode) {
     assert_occurrence_definition_prefix_accessor(node);
     assert_definition_prefix_accessor(node);
+    assert_basic_definition_prefix_accessor(node);
     assert_definition_accessor(node);
     assert_part_definition_accessor(node);
     assert_attribute_definition_accessor(node);

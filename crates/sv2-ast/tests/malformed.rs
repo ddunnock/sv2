@@ -6,16 +6,17 @@ mod simple_definitions;
 mod trees;
 
 use sv2_ast::{
-    AliasMember, AstNode, AttributeDefinition, BinaryOperatorExpression, BindingConnector,
-    ClassificationExpression, Comment, ConditionalBinaryOperatorExpression, ConditionalExpression,
-    ConjugatedPortDefinition, ConjugatedPortDefinitionMember, Connector, Definition,
-    DefinitionPrefix, Dependency, Documentation, ElementFilterMember, EnumerationDefinition,
-    ExtendedDefinition, ExtentExpression, Feature, FilterPackage, Identification, Import,
-    LibraryPackage, MemberPrefix, MembershipImport, MetaclassificationExpression,
-    MetadataDefinition, NamespaceFeatureMember, NamespaceImport, NonFeatureMember,
-    OccurrenceDefinitionPrefix, OwnedAnnotation, Package, PackageBody, PackageDeclaration,
-    PackageMember, PortDefinition, QualifiedName, RelationshipBody, RootNamespace, Step,
-    Succession, TextualRepresentation, UnaryOperatorExpression, UseCaseDefinition,
+    AliasMember, AstNode, AttributeDefinition, BasicDefinitionPrefix, BinaryOperatorExpression,
+    BindingConnector, ClassificationExpression, Comment, ConditionalBinaryOperatorExpression,
+    ConditionalExpression, ConjugatedPortDefinition, ConjugatedPortDefinitionMember, Connector,
+    Definition, DefinitionPrefix, Dependency, Documentation, ElementFilterMember,
+    EnumerationDefinition, ExtendedDefinition, ExtentExpression, Feature, FilterPackage,
+    Identification, Import, LibraryPackage, MemberPrefix, MembershipImport,
+    MetaclassificationExpression, MetadataDefinition, NamespaceFeatureMember, NamespaceImport,
+    NonFeatureMember, OccurrenceDefinitionPrefix, OwnedAnnotation, Package, PackageBody,
+    PackageDeclaration, PackageMember, PartDefinition, PortDefinition, QualifiedName,
+    RelationshipBody, RootNamespace, Step, Succession, TextualRepresentation,
+    UnaryOperatorExpression, UseCaseDefinition,
 };
 use sv2_syntax::{Language, SyntaxKind, SyntaxNode, SyntaxToken};
 
@@ -1954,7 +1955,7 @@ fn an_individual_written_before_the_basic_prefix_is_not_the_prefixs() {
     assert_eq!(
         prefix
             .basic_prefix()
-            .map(|basic| basic.text().to_string())
+            .map(|basic| basic.syntax().text().to_string())
             .as_deref(),
         Some("abstract"),
         "the prefix still reads `abstract`"
@@ -3747,7 +3748,9 @@ fn an_attribute_definition_leaves_individual_out_of_its_prefix() {
     );
     assert_eq!(
         (
-            prefix.basic_prefix().map(|basic| basic.text().to_string()),
+            prefix
+                .basic_prefix()
+                .map(|basic| basic.syntax().text().to_string()),
             prefix.extension_keywords().count()
         ),
         (None, 0),
@@ -3922,7 +3925,7 @@ fn an_individual_with_its_basic_prefix_after_it_begins_no_individual_definition(
             .map(|individual| (
                 individual
                     .basic_prefix()
-                    .map(|basic| basic.text().to_string()),
+                    .map(|basic| basic.syntax().text().to_string()),
                 individual_summary(individual)
             ))
             .collect::<Vec<_>>(),
@@ -4700,7 +4703,7 @@ fn extended_definitions(root: &SyntaxNode) -> Vec<ExtendedSummary> {
         .map(|extended| {
             let definition = extended.definition();
             (
-                text(extended.basic_prefix()),
+                text(extended.basic_prefix().map(|basic| basic.syntax().clone())),
                 extended
                     .extension_keywords()
                     .map(|keyword| keyword.text().to_string())
@@ -5423,6 +5426,80 @@ fn a_textual_representation_without_its_language_reports_none_and_keeps_its_body
             .collect::<Vec<_>>(),
         [body],
         "one diagnostic, at the body where the language name was expected: {:?}",
+        parse.errors()
+    );
+}
+
+/// `basic-definition-prefix/both-written.sysml`: `variation abstract part def B;`, then
+/// `abstract part def C;`. The header states what it pins and where the outcome comes
+/// from.
+#[test]
+fn a_definition_written_with_both_basic_prefixes_keeps_only_the_second() {
+    let source = include_str!("malformed/basic-definition-prefix/both-written.sysml");
+    let parse = trees::parsed(source, Language::SysMl);
+    let root = parse.syntax();
+    let text = |token: Option<SyntaxToken>| token.map(|token| token.text().to_owned());
+
+    // 1 and 2a. two prefixes, each `abstract` alone: the first does not claim the
+    // `variation` written before it.
+    let prefixes: Vec<[Option<String>; 2]> = root
+        .descendants()
+        .filter_map(BasicDefinitionPrefix::cast)
+        .map(|prefix| {
+            [
+                text(prefix.abstract_keyword()),
+                text(prefix.variation_keyword()),
+            ]
+        })
+        .collect();
+    assert_eq!(
+        prefixes,
+        [
+            [Some("abstract".to_owned()), None],
+            [Some("abstract".to_owned()), None],
+        ],
+        "two `abstract` prefixes, and no `variation` claimed"
+    );
+
+    // 3. the neighbours: each part definition's prefix still holds its basic prefix, and
+    // the declarations still name `B` and `C`.
+    let definitions: Vec<[Option<String>; 2]> = root
+        .descendants()
+        .filter_map(PartDefinition::cast)
+        .map(|definition| {
+            [
+                definition
+                    .prefix()
+                    .and_then(|prefix| prefix.basic_prefix())
+                    .map(|basic| basic.syntax().text().to_string()),
+                definition
+                    .definition()
+                    .and_then(|definition| definition.declaration())
+                    .map(|declaration| declaration.text().to_string()),
+            ]
+        })
+        .collect();
+    assert_eq!(
+        definitions,
+        [
+            [Some("abstract".to_owned()), Some("B".to_owned())],
+            [Some("abstract".to_owned()), Some("C".to_owned())],
+        ],
+        "both part definitions keep their prefix and their name"
+    );
+
+    // 2b. reported, once, at `variation`.
+    let variation = source
+        .find("\tvariation abstract")
+        .map(|at| at + 1)
+        .unwrap_or_default();
+    assert_eq!(
+        error_ranges(&parse)
+            .iter()
+            .map(|range| usize::from(range.start()))
+            .collect::<Vec<_>>(),
+        [variation],
+        "one diagnostic, at the `variation` no member begins at: {:?}",
         parse.errors()
     );
 }
