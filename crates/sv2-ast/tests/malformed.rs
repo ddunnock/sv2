@@ -8,9 +8,9 @@ mod trees;
 use sv2_ast::{
     AliasMember, AstNode, AttributeDefinition, BinaryOperatorExpression, ClassificationExpression,
     ConditionalBinaryOperatorExpression, ConditionalExpression, ConjugatedPortDefinition,
-    ConjugatedPortDefinitionMember, Definition, DefinitionPrefix, Dependency, ElementFilterMember,
-    EnumerationDefinition, ExtendedDefinition, ExtentExpression, Feature, FilterPackage,
-    Identification, Import, LibraryPackage, MemberPrefix, MembershipImport,
+    ConjugatedPortDefinitionMember, Connector, Definition, DefinitionPrefix, Dependency,
+    ElementFilterMember, EnumerationDefinition, ExtendedDefinition, ExtentExpression, Feature,
+    FilterPackage, Identification, Import, LibraryPackage, MemberPrefix, MembershipImport,
     MetaclassificationExpression, MetadataDefinition, NamespaceFeatureMember, NamespaceImport,
     NonFeatureMember, OccurrenceDefinitionPrefix, OwnedAnnotation, Package, PackageBody,
     PackageDeclaration, PackageMember, PortDefinition, QualifiedName, RelationshipBody,
@@ -5081,6 +5081,78 @@ fn a_step_whose_value_has_no_expression_keeps_the_equals_and_its_body() {
             .collect::<Vec<_>>(),
         [semicolon],
         "one diagnostic, at the `;` where the expression was expected: {:?}",
+        parse.errors()
+    );
+}
+
+/// `connector/binary-target-missing.kerml`: `connector c from a to;`, then `connector d
+/// from a to b;`. The header states what it pins and where the outcome comes from.
+#[test]
+fn a_binary_connector_without_its_target_keeps_its_declaration_and_body() {
+    let source = include_str!("malformed/connector/binary-target-missing.kerml");
+    let parse = trees::parsed(source, Language::KerMl);
+    let root = parse.syntax();
+
+    // 1, 2a and 3. two connectors, both binary, both keeping their `;` bodies.
+    let text = |node: Option<SyntaxNode>| node.map(|n| n.text().to_string());
+    let connectors: Vec<Connector> = root.descendants().filter_map(Connector::cast).collect();
+    let read: Vec<[Option<String>; 4]> = connectors
+        .iter()
+        .map(|connector| {
+            [
+                connector
+                    .declaration()
+                    .map(|declaration| format!("{:?}", declaration.kind())),
+                text(connector.declaration()),
+                text(connector.value_part()),
+                text(connector.body()),
+            ]
+        })
+        .collect();
+    let row = |declaration: &str| {
+        [
+            Some("BinaryConnectorDeclaration".to_owned()),
+            Some(declaration.to_owned()),
+            None,
+            Some(";".to_owned()),
+        ]
+    };
+    assert_eq!(
+        read,
+        [row("c from a to"), row("d from a to b")],
+        "the first declaration stops at `to`; the second connector is whole"
+    );
+
+    // 2b. the first declaration's target end is present and spans no text.
+    let ends: Vec<bool> = connectors
+        .first()
+        .and_then(Connector::declaration)
+        .map(|declaration| {
+            declaration
+                .children()
+                .filter(|child| child.kind() == SyntaxKind::ConnectorEndMember)
+                .map(|end| end.text_range().is_empty())
+                .collect()
+        })
+        .unwrap_or_default();
+    assert_eq!(
+        ends,
+        [false, true],
+        "two ends: the source `a`, and an empty target"
+    );
+
+    // 2c. reported, once, at the `;` after the `to`.
+    let semicolon = source
+        .find("\tconnector c from a to;")
+        .map(|line| line + "\tconnector c from a to".len())
+        .unwrap_or_default();
+    assert_eq!(
+        error_ranges(&parse)
+            .iter()
+            .map(|range| usize::from(range.start()))
+            .collect::<Vec<_>>(),
+        [semicolon],
+        "one diagnostic, at the `;` where the target was expected: {:?}",
         parse.errors()
     );
 }

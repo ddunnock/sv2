@@ -192,6 +192,7 @@ fn measure_all_trees(counts: &mut Counts) {
                 SyntaxKind::VisibilityIndicator => measure_visibility(counts, &node),
                 SyntaxKind::FilterPackageMember => measure_filter_package_member(counts, &node),
                 SyntaxKind::Step => measure_step(counts, &node),
+                SyntaxKind::Connector => measure_connector(counts, &node),
                 // port_definition.rs, `conjugated_port_definition_member()`: "No tree in the
                 // repository nests a port definition in another's body, so
                 // `tests/positive.rs` writes one by hand" -- which is why reading
@@ -321,6 +322,37 @@ fn measure_step(counts: &mut Counts, step: &SyntaxNode) {
     }
 }
 
+/// `connector.rs`'s and `tests/positive.rs`'s figures, at one `Connector`.
+fn measure_connector(counts: &mut Counts, connector: &SyntaxNode) {
+    // `body()`: "No tree in the repository writes one" -- a value whose expression owns a
+    // feature with a body of its own -- which is why reading descendants survives the
+    // sweep and a `tests/positive.rs` case catches it.
+    if connector
+        .children()
+        .filter(|child| child.kind() == SyntaxKind::ValuePart)
+        .any(|value| {
+            value
+                .descendants()
+                .any(|below| below.kind() == SyntaxKind::TypeBody)
+        })
+    {
+        bump(counts, "connector: its value owns a body");
+    }
+    // `tests/positive.rs`: "no tree in the repository writes a connector whose prefix
+    // holds a cross feature", which is why that case is written by hand.
+    if connector
+        .children()
+        .filter(|child| child.kind() == SyntaxKind::FeaturePrefix)
+        .any(|prefix| {
+            prefix
+                .children()
+                .any(|below| below.kind() == SyntaxKind::OwnedCrossFeatureMember)
+        })
+    {
+        bump(counts, "connector: its prefix holds a cross feature");
+    }
+}
+
 /// `visibility_indicator.rs`'s figures, at one indicator.
 fn measure_visibility(counts: &mut Counts, indicator: &SyntaxNode) {
     // "744 indicators sit under `Import` and 77 under `MemberPrefix` ... which is why the
@@ -415,6 +447,8 @@ fn the_corpus_counts_the_doc_comments_argue_from_still_hold() {
         ("filter_package: nested in a filter condition", 0),
         ("step: writes a value part", 0),
         ("step: its prefix holds a cross feature", 0),
+        ("connector: its value owns a body", 0),
+        ("connector: its prefix holds a cross feature", 0),
         ("root_namespace: an Error member in a rejection file", 64),
     ]
     .into_iter()
