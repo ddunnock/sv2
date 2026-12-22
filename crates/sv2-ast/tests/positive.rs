@@ -6552,3 +6552,95 @@ fn the_view_definitions_of_11b_hold_comments_filters_and_a_rendering() {
         "after each comment, the filter and rendering memberships 8.2.2.26.1 names"
     );
 }
+
+/// `ConnectionTest.sysml` writes three successions as usages, one in each form the
+/// production admits:
+///
+/// ```text
+///   line 26:  first a then b;                       no `succession`, no declaration
+///   line 27:  succession s first a then b;          a declaration naming `s`
+///   line 28:  succession s1 : AB first a then b;    a declaration naming and typing `s1`
+/// ```
+///
+/// `SuccessionAsUsage = UsagePrefix ( 'succession' UsageDeclaration )? 'first'
+/// ConnectorEndMember 'then' ConnectorEndMember UsageBody` (`SysML` 8.2.2.13.3): the
+/// `succession` keyword and the declaration come together or not at all, and "if the
+/// declaration part is empty, then the keyword succession may be omitted" (7.13.5).
+#[test]
+fn the_successions_of_connection_test_write_each_form_of_the_declaration() {
+    let root = tree_of("vendor/corpus/sysml/src/examples/Simple Tests/ConnectionTest.sysml");
+    let text = |node: Option<SyntaxNode>| node.map(|node| node.text().to_string());
+    let token = |token: Option<SyntaxToken>| token.map(|token| token.text().to_owned());
+    let read: Vec<[Option<String>; 7]> = root
+        .descendants()
+        .filter_map(sv2_ast::SuccessionAsUsage::cast)
+        .map(|succession| {
+            [
+                token(succession.succession_keyword()),
+                text(succession.declaration()),
+                token(succession.first_keyword()),
+                text(succession.source_end()),
+                token(succession.then_keyword()),
+                text(succession.target_end()),
+                text(succession.body()),
+            ]
+        })
+        .collect();
+    let row = |keyword: Option<&str>, declaration: Option<&str>| {
+        [
+            keyword.map(str::to_owned),
+            declaration.map(str::to_owned),
+            Some("first".to_owned()),
+            Some("a".to_owned()),
+            Some("then".to_owned()),
+            Some("b".to_owned()),
+            Some(";".to_owned()),
+        ]
+    };
+    assert_eq!(
+        read,
+        [
+            row(None, None),
+            row(Some("succession"), Some("s")),
+            row(Some("succession"), Some("s1 : AB")),
+        ],
+        "three successions, `a` then `b`, declared in each of the three forms"
+    );
+}
+
+/// A succession whose prefix carries a declaration of its own: `end c succession s first a
+/// then b;`.
+///
+/// `UsagePrefix = UnextendedUsagePrefix UsageExtensionKeyword*`, `EndUsagePrefix = 'end'
+/// OwnedCrossFeatureMember?` and `OwnedCrossFeature = BasicUsagePrefix UsageDeclaration`
+/// (`SysML` 8.2.2.6.2): an end prefix with a cross feature writes a `UsageDeclaration`
+/// inside the prefix, before the succession's own. So the succession's declaration is
+/// `s`, and `c` is the cross feature's.
+///
+/// Hand-written because no pinned file writes an end prefix on a succession, and without
+/// it `declaration()` reading descendants rather than children survived the whole sweep,
+/// answering `c`.
+#[test]
+fn a_succession_declaration_is_not_the_one_in_its_end_prefix() {
+    let root = trees::tree(
+        "connection def C {\n\tend c succession s first a then b;\n}\n",
+        sv2_syntax::Language::SysMl,
+    );
+    let read: Vec<[Option<String>; 2]> = root
+        .descendants()
+        .filter_map(sv2_ast::SuccessionAsUsage::cast)
+        .map(|succession| {
+            [
+                succession.prefix().map(|prefix| prefix.text().to_string()),
+                succession
+                    .declaration()
+                    .map(|declaration| declaration.text().to_string()),
+            ]
+        })
+        .collect();
+    assert_eq!(
+        read,
+        [[Some("end c".to_owned()), Some("s".to_owned())]],
+        "the prefix is `end c`, and the declaration is the succession's own `s`"
+    );
+}
