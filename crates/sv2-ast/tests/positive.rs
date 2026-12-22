@@ -3300,7 +3300,7 @@ fn the_view_definition_of_view_test_reads_its_keywords_declaration_and_body() {
                 view.def_keyword().map(|token| token.text().to_owned()),
                 view.declaration()
                     .map(|declaration| declaration.syntax().text().to_string()),
-                view.body().as_ref().and_then(opening),
+                view.body().as_ref().map(AstNode::syntax).and_then(opening),
             )
         })
         .collect();
@@ -6458,5 +6458,97 @@ fn the_requirement_definitions_of_8_requirements_write_both_body_alternatives() 
         bodies.get(1).map(|body| body.items().count()),
         Some(0),
         "the `;` body holds no item"
+    );
+}
+
+/// Each view definition's body, in order: its `;`, `{` and `}` kinds, then each item's
+/// text without trailing whitespace.
+fn view_definition_bodies(root: &SyntaxNode) -> Vec<([Option<SyntaxKind>; 3], Vec<String>)> {
+    root.descendants()
+        .filter_map(sv2_ast::ViewDefinition::cast)
+        .filter_map(|definition| definition.body())
+        .map(|body| {
+            (
+                [
+                    body.semicolon_token().map(|token| token.kind()),
+                    body.l_brace_token().map(|token| token.kind()),
+                    body.r_brace_token().map(|token| token.kind()),
+                ],
+                body.items()
+                    .map(|item| item.text().to_string().trim_end().to_owned())
+                    .collect(),
+            )
+        })
+        .collect()
+}
+
+/// `11b-Safety and Security Feature Views.sysml` declares two view definitions, both
+/// braced, and between them they write three of `ViewDefinitionBodyItem`'s alternatives:
+///
+/// ```text
+///   line 35:  view def SafetyFeatureView {
+///               /* Parts that contribute to safety. */              a comment
+///               filter @Safety;                                     an element filter
+///               render asTreeDiagram;                               a view rendering
+///             }
+///   line 41:  view def SafetyOrSecurityFeatureView {
+///               /* Parts that contribute to safety OR security. */  a comment
+///               filter @Safety | @Security;                         an element filter
+///             }
+/// ```
+///
+/// `ViewDefinitionBody : ViewDefinition = ';' | '{' ViewDefinitionBodyItem* '}'` and
+/// `ViewDefinitionBodyItem = DefinitionBodyItem | ElementFilterMember |
+/// ViewRenderingMember` (`SysML` 8.2.2.26.1). A `/* */` comment is a `Comment` element
+/// (8.2.2.4.1), so an item; `filter` opens an `ElementFilterMember` and `render` a
+/// `ViewRenderingMember`, each a membership of its own.
+#[test]
+fn the_view_definitions_of_11b_hold_comments_filters_and_a_rendering() {
+    let root = tree_of(
+        "vendor/corpus/sysml/src/validation/11-View and Viewpoint/\
+         11b-Safety and Security Feature Views.sysml",
+    );
+    let read = view_definition_bodies(&root);
+    let braced = [None, Some(SyntaxKind::LBrace), Some(SyntaxKind::RBrace)];
+    let items = |texts: &[&str]| texts.iter().map(|text| (*text).to_owned()).collect();
+    assert_eq!(
+        read,
+        [
+            (
+                braced,
+                items(&[
+                    "/* Parts that contribute to safety. */",
+                    "filter @Safety;",
+                    "render asTreeDiagram;",
+                ])
+            ),
+            (
+                braced,
+                items(&[
+                    "/* Parts that contribute to safety OR security. */",
+                    "filter @Safety | @Security;",
+                ])
+            ),
+        ],
+        "two braced view definition bodies, three items then two"
+    );
+    let membership_kinds: Vec<SyntaxKind> = root
+        .descendants()
+        .filter_map(sv2_ast::ViewDefinitionBody::cast)
+        .flat_map(|body| {
+            body.items()
+                .skip(1)
+                .map(|item| item.kind())
+                .collect::<Vec<_>>()
+        })
+        .collect();
+    assert_eq!(
+        membership_kinds,
+        [
+            SyntaxKind::ElementFilterMember,
+            SyntaxKind::ViewRenderingMember,
+            SyntaxKind::ElementFilterMember,
+        ],
+        "after each comment, the filter and rendering memberships 8.2.2.26.1 names"
     );
 }

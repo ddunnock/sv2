@@ -7,6 +7,7 @@ use sv2_syntax::{SyntaxElement, SyntaxKind, SyntaxNode, SyntaxToken};
 use crate::ast_node::AstNode;
 use crate::definition_declaration::DefinitionDeclaration;
 use crate::occurrence_definition_prefix::OccurrenceDefinitionPrefix;
+use crate::view_definition_body::ViewDefinitionBody;
 
 /// A view definition.
 ///
@@ -28,9 +29,8 @@ use crate::occurrence_definition_prefix::OccurrenceDefinitionPrefix;
 /// is therefore a missing node, never a node missing its keyword, and the keyword accessors
 /// answer `None` on no tree this parser builds.
 ///
-/// The prefix and the declaration have views and are returned typed. `ViewDefinitionBody`
-/// has a kind of its own and no view yet, so it is returned raw until it does. The keywords
-/// are this node's own tokens.
+/// The prefix, the declaration and the body have views and are returned typed. The
+/// keywords are this node's own tokens.
 // node: ViewDefinition
 pub struct ViewDefinition(SyntaxNode);
 
@@ -87,9 +87,10 @@ impl ViewDefinition {
     /// The `ViewDefinitionBody`: `;`, or `{` and its items and `}`. Zero width when neither
     /// `;` nor `{` follows the declaration, which the parser reports.
     ///
-    /// A raw `SyntaxNode` of kind `ViewDefinitionBody`, because that kind has no view yet.
-    pub fn body(&self) -> Option<SyntaxNode> {
+    /// Typed: its punctuation and its items belong to that node, so ask it.
+    pub fn body(&self) -> Option<ViewDefinitionBody> {
         self.child(SyntaxKind::ViewDefinitionBody)
+            .and_then(ViewDefinitionBody::cast)
     }
 
     /// The first direct child of `kind`.
