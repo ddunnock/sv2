@@ -17,7 +17,7 @@ use sv2_ast::{
     MembershipImport, MetaclassificationExpression, MetadataDefinition, NamespaceFeatureMember,
     NamespaceImport, NonFeatureMember, OccurrenceDefinitionPrefix, OwnedAnnotation, Package,
     PackageBody, PackageDeclaration, PackageMember, QualifiedName, RelationshipBody, RootNamespace,
-    Step, UnaryOperatorExpression, UseCaseDefinition, VisibilityIndicator,
+    Step, Succession, UnaryOperatorExpression, UseCaseDefinition, VisibilityIndicator,
 };
 use sv2_syntax::{SyntaxElement, SyntaxKind, SyntaxNode, SyntaxToken};
 
@@ -5010,6 +5010,119 @@ fn assert_connector_accessor(node: &SyntaxNode) {
     );
 }
 
+/// A succession's prefix, keyword, declaration and body, in that order.
+type SuccessionSlots = (
+    Option<SyntaxNode>,
+    Option<SyntaxToken>,
+    Option<SyntaxNode>,
+    Option<SyntaxNode>,
+);
+
+/// A succession's slots, re-derived by position, asserting the shape: the prefix,
+/// `succession`, the declaration and the body, each once (`KerML` 8.2.5.5.3).
+fn succession_slots(node: &SyntaxNode) -> SuccessionSlots {
+    let mut rest = node
+        .children_with_tokens()
+        .filter(|element| !sv2_syntax::is_trivia(element.kind()))
+        .peekable();
+    let mut take = |kind: SyntaxKind| rest.next_if(|element| element.kind() == kind);
+    let prefix = take(SyntaxKind::FeaturePrefix).and_then(SyntaxElement::into_node);
+    let keyword = take(SyntaxKind::KwSuccession).and_then(SyntaxElement::into_token);
+    let declaration = take(SyntaxKind::SuccessionDeclaration).and_then(SyntaxElement::into_node);
+    let body = take(SyntaxKind::TypeBody).and_then(SyntaxElement::into_node);
+    let left: Vec<SyntaxKind> = rest.map(|element| element.kind()).collect();
+    assert!(
+        prefix.is_some() && declaration.is_some() && body.is_some() && left.is_empty(),
+        "a succession is a prefix, `succession`, a declaration and a body, at {:?}; left \
+         over: {left:?}",
+        node.text_range()
+    );
+    // The prefix holds no `succession` keyword and no declaration. `FeaturePrefix` is
+    // `EndFeaturePrefix OwnedCrossFeatureMember? | BasicFeaturePrefix`, then `#` metadata
+    // (8.2.4.3.1); a cross feature is a basic prefix and a `FeatureDeclaration`, and a
+    // multiplicity bound is a literal or a reference (8.2.5.11), so nothing in it can
+    // write a succession. This makes `succession_keyword()` reading descendant tokens, and
+    // `declaration()` reading descendants, equivalent: the prefix is the only slot before
+    // either in preorder. Only the prefix is scanned.
+    assert!(
+        !prefix.iter().any(|prefix| {
+            prefix.descendants_with_tokens().any(|element| {
+                matches!(
+                    element.kind(),
+                    SyntaxKind::KwSuccession | SyntaxKind::SuccessionDeclaration
+                )
+            })
+        }),
+        "a succession's prefix holds a `succession` keyword or declaration, at {:?}",
+        node.text_range()
+    );
+    // Neither the prefix nor the declaration holds a body. A `SuccessionDeclaration` is a
+    // `FeatureDeclaration` and `ConnectorEndMember`s (8.2.5.5.3); a declaration is an
+    // identification, a multiplicity and specialization parts naming types and features
+    // (8.2.4.3.1), and a connector end a cross multiplicity, a name and a reference
+    // (8.2.5.5.1), so none of them owns a `TypeBody`, and the prefix is covered above.
+    // This makes `body()` reading descendants equivalent: those two are the only slots
+    // before the body in preorder. Only those two are scanned, never the body.
+    assert!(
+        !prefix.iter().chain(declaration.iter()).any(|slot| {
+            slot.descendants()
+                .any(|below| below.kind() == SyntaxKind::TypeBody)
+        }),
+        "a succession's prefix or declaration holds a body, at {:?}",
+        node.text_range()
+    );
+    (prefix, keyword, declaration, body)
+}
+
+/// What `Succession` must satisfy at every node, whatever the tree (`KerML` 8.2.5.5.3).
+/// Every slot is raw, having no view yet, and the keyword is a token.
+fn assert_succession_accessor(node: &SyntaxNode) {
+    let is_succession = node.kind() == SyntaxKind::Succession;
+    let cast = Succession::cast(node.clone());
+    assert_eq!(
+        cast.is_some(),
+        is_succession,
+        "Succession::cast disagreed with node.kind() at {:?} {:?}",
+        node.kind(),
+        node.text_range()
+    );
+    let Some(succession) = cast else {
+        return;
+    };
+
+    // (a) round trip.
+    assert_eq!(
+        succession.syntax(),
+        node,
+        "Succession::syntax did not return the node it was cast from, at {:?}",
+        node.text_range()
+    );
+
+    // (b) the shape, and (c) the differential: each accessor returns exactly the slot
+    // re-derived by position.
+    let read = || {
+        (
+            succession.prefix(),
+            succession.succession_keyword(),
+            succession.declaration(),
+            succession.body(),
+        )
+    };
+    assert_eq!(
+        read(),
+        succession_slots(node),
+        "a Succession accessor disagrees with the slot written, at {:?}",
+        node.text_range()
+    );
+
+    // (d) idempotent.
+    assert_eq!(
+        read(),
+        read(),
+        "a Succession accessor disagreed with itself between two calls"
+    );
+}
+
 /// Every per-kind assertion for the namespace layer: the root, members, imports, names and annotations, at one node.
 fn assert_namespace_layer_accessors(node: &SyntaxNode) {
     assert_root_namespace_accessor(node);
@@ -5076,6 +5189,7 @@ fn assert_core_layer_accessors(node: &SyntaxNode) {
     assert_feature_accessor(node);
     assert_step_accessor(node);
     assert_connector_accessor(node);
+    assert_succession_accessor(node);
 }
 
 /// Every per-kind assertion for the expression layer (`KerML` 8.2.5.8), at one node.

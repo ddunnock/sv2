@@ -5686,3 +5686,91 @@ fn a_connector_answers_its_own_declaration_value_and_body_not_those_nested_in_th
         );
     }
 }
+
+/// Every succession under `root`, in preorder: prefix, keyword, declaration and body, each
+/// as trimmed text (where the trivia between two slots is attached is the parser's choice).
+fn successions(root: &SyntaxNode) -> Vec<[Option<String>; 4]> {
+    let text = |node: Option<SyntaxNode>| node.map(|n| n.text().to_string().trim().to_owned());
+    root.descendants()
+        .filter_map(sv2_ast::Succession::cast)
+        .map(|succession| {
+            [
+                text(succession.prefix()),
+                succession
+                    .succession_keyword()
+                    .map(|keyword| keyword.text().to_owned()),
+                text(succession.declaration()),
+                text(succession.body()),
+            ]
+        })
+        .collect()
+}
+
+/// One expected row of [`successions`], with an empty prefix.
+fn succession_row(declaration: &str, body: &str) -> [Option<String>; 4] {
+    [
+        Some(String::new()),
+        Some("succession".to_owned()),
+        Some(declaration.to_owned()),
+        Some(body.to_owned()),
+    ]
+}
+
+/// `Connectors.kerml` writes a succession in each of the declaration's shapes:
+///
+/// ```text
+///   line 22:  succession a then b;
+///   line 23:  succession s first a then b;
+///   line 24:  succession {
+///   line 25:      end feature references a;
+///   line 26:      end feature references b;
+///   line 27:  }
+///   line 28:  succession s1 : AS first a then b;
+/// ```
+///
+/// `Succession = FeaturePrefix 'succession' SuccessionDeclaration TypeBody`, and
+/// `SuccessionDeclaration` is a `FeatureDeclaration` with optional `first ... then ...`
+/// ends, or an optional `all` and optional ends (`KerML` 8.2.5.5.3). So line 24's
+/// declaration is written as nothing at all, and its ends are end features in the body.
+#[test]
+fn the_successions_of_connectors_kerml_answer_each_declaration_shape() {
+    let root = tree_of("vendor/corpus/kerml/src/examples/Simple Tests/Connectors.kerml");
+    assert_eq!(
+        successions(&root),
+        [
+            succession_row("a then b", ";"),
+            succession_row("s first a then b", ";"),
+            succession_row(
+                "",
+                "{\n\t\t\tend feature references a;\n\t\t\tend feature references b;\n\t\t}"
+            ),
+            succession_row("s1 : AS first a then b", ";"),
+        ],
+        "four successions: ends alone, named, empty with a braced body, named and typed"
+    );
+}
+
+/// `TakePicture.kerml` orders each step before a state of the camera:
+///
+/// ```text
+///   line 16:  succession step1 then camera.focusedState;
+///   line 17:  succession step2 then camera.shotState;
+/// ```
+///
+/// The second alternative of `SuccessionDeclaration` with its `first` omitted (`KerML`
+/// 8.2.5.5.3): the declaration is the two ends and the `then` between them, and the
+/// target end is a feature chain. Line 14, `succession flow exposure[1] of Exposure from
+/// step1.xrsl to step2.xsf;`, is a `SuccessionFlow` (8.2.5.9.2), another kind, so it is
+/// not among them.
+#[test]
+fn the_successions_of_take_picture_order_a_step_before_a_state() {
+    let root = tree_of("vendor/corpus/kerml/src/examples/Behavior Examples/TakePicture.kerml");
+    assert_eq!(
+        successions(&root),
+        [
+            succession_row("step1 then camera.focusedState", ";"),
+            succession_row("step2 then camera.shotState", ";"),
+        ],
+        "two successions, each `succession <end> then <end>;`"
+    );
+}

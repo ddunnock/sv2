@@ -14,7 +14,7 @@ use sv2_ast::{
     MetaclassificationExpression, MetadataDefinition, NamespaceFeatureMember, NamespaceImport,
     NonFeatureMember, OccurrenceDefinitionPrefix, OwnedAnnotation, Package, PackageBody,
     PackageDeclaration, PackageMember, PortDefinition, QualifiedName, RelationshipBody,
-    RootNamespace, Step, UnaryOperatorExpression, UseCaseDefinition,
+    RootNamespace, Step, Succession, UnaryOperatorExpression, UseCaseDefinition,
 };
 use sv2_syntax::{Language, SyntaxKind, SyntaxNode, SyntaxToken};
 
@@ -5145,6 +5145,62 @@ fn a_binary_connector_without_its_target_keeps_its_declaration_and_body() {
     let semicolon = source
         .find("\tconnector c from a to;")
         .map(|line| line + "\tconnector c from a to".len())
+        .unwrap_or_default();
+    assert_eq!(
+        error_ranges(&parse)
+            .iter()
+            .map(|range| usize::from(range.start()))
+            .collect::<Vec<_>>(),
+        [semicolon],
+        "one diagnostic, at the `;` where the target was expected: {:?}",
+        parse.errors()
+    );
+}
+
+/// `succession/target-missing.kerml`: `succession first a then;`, then `succession first a
+/// then b;`. The header states what it pins and where the outcome comes from.
+#[test]
+fn a_succession_without_its_target_keeps_its_declaration_and_body() {
+    let source = include_str!("malformed/succession/target-missing.kerml");
+    let parse = trees::parsed(source, Language::KerMl);
+    let root = parse.syntax();
+
+    // 1, 2a and 3. two successions, both keeping their `;` bodies.
+    let text = |node: Option<SyntaxNode>| node.map(|n| n.text().to_string());
+    let successions: Vec<Succession> = root.descendants().filter_map(Succession::cast).collect();
+    let read: Vec<[Option<String>; 2]> = successions
+        .iter()
+        .map(|succession| [text(succession.declaration()), text(succession.body())])
+        .collect();
+    let row = |declaration: &str| [Some(declaration.to_owned()), Some(";".to_owned())];
+    assert_eq!(
+        read,
+        [row("first a then"), row("first a then b")],
+        "the first declaration stops at `then`; the second succession is whole"
+    );
+
+    // 2b. the first declaration's target end is present and spans no text.
+    let ends: Vec<bool> = successions
+        .first()
+        .and_then(Succession::declaration)
+        .map(|declaration| {
+            declaration
+                .children()
+                .filter(|child| child.kind() == SyntaxKind::ConnectorEndMember)
+                .map(|end| end.text_range().is_empty())
+                .collect()
+        })
+        .unwrap_or_default();
+    assert_eq!(
+        ends,
+        [false, true],
+        "two ends: the source `a`, and an empty target"
+    );
+
+    // 2c. reported, once, at the `;` after the `then`.
+    let semicolon = source
+        .find("\tsuccession first a then;")
+        .map(|line| line + "\tsuccession first a then".len())
         .unwrap_or_default();
     assert_eq!(
         error_ranges(&parse)
