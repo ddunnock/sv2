@@ -5789,3 +5789,55 @@ fn a_view_definition_body_with_no_terminator_is_present_and_empty() {
         parse.errors()
     );
 }
+
+/// `succession-as-usage/target-end-missing.sysml`: `first a then ;`, then
+/// `first c then d;`. The header states what it pins and where the outcome comes from.
+#[test]
+fn a_succession_with_no_target_has_an_empty_target_end() {
+    let source = include_str!("malformed/succession-as-usage/target-end-missing.sysml");
+    let parse = trees::parsed(source, Language::SysMl);
+    let root = parse.syntax();
+
+    // 1, 2a and 3. two successions, each read as its keywords, its source end, its
+    // target end and its body.
+    let text = |node: Option<SyntaxNode>| node.map(|node| node.text().to_string());
+    let token = |token: Option<SyntaxToken>| token.map(|token| token.text().to_owned());
+    let read: Vec<[Option<String>; 5]> = root
+        .descendants()
+        .filter_map(sv2_ast::SuccessionAsUsage::cast)
+        .map(|succession| {
+            [
+                token(succession.first_keyword()),
+                text(succession.source_end()),
+                token(succession.then_keyword()),
+                text(succession.target_end()),
+                text(succession.body()),
+            ]
+        })
+        .collect();
+    let row = |cells: [&str; 5]| cells.map(|cell| Some(cell.to_owned()));
+    assert_eq!(
+        read,
+        [
+            row(["first", "a", "then", "", ";"]),
+            row(["first", "c", "then", "d", ";"]),
+        ],
+        "the first target end is empty; the second succession is whole"
+    );
+
+    // 2b. reported, once, at the `;` where the target's name should be.
+    // Anchored on the code line: the header quotes `first a then ;` too.
+    let semicolon = source
+        .find("\tfirst a then ;")
+        .map(|at| at + "\tfirst a then ".len())
+        .unwrap_or_default();
+    assert_eq!(
+        error_ranges(&parse)
+            .iter()
+            .map(|range| usize::from(range.start()))
+            .collect::<Vec<_>>(),
+        [semicolon],
+        "one diagnostic, at the `;` where the target end should be: {:?}",
+        parse.errors()
+    );
+}

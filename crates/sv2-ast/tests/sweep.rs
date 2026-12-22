@@ -18,7 +18,7 @@ use sv2_ast::{
     MembershipImport, MetaclassificationExpression, MetadataDefinition, NamespaceFeatureMember,
     NamespaceImport, NonFeatureMember, OccurrenceDefinitionPrefix, OwnedAnnotation, Package,
     PackageBody, PackageDeclaration, PackageMember, QualifiedName, RelationshipBody,
-    RequirementBody, RootNamespace, Step, Succession, TextualRepresentation,
+    RequirementBody, RootNamespace, Step, Succession, SuccessionAsUsage, TextualRepresentation,
     UnaryOperatorExpression, UseCaseDefinition, ViewDefinitionBody, VisibilityIndicator,
 };
 use sv2_syntax::{SyntaxElement, SyntaxKind, SyntaxNode, SyntaxToken};
@@ -5928,6 +5928,7 @@ fn assert_core_layer_accessors(node: &SyntaxNode) {
     assert_step_accessor(node);
     assert_connector_accessor(node);
     assert_succession_accessor(node);
+    assert_succession_as_usage_accessor(node);
     assert_binding_connector_accessor(node);
 }
 
@@ -6165,5 +6166,149 @@ fn assert_view_definition_body_accessor(node: &SyntaxNode) {
         read(),
         read(),
         "a ViewDefinitionBody accessor disagreed with itself between two calls"
+    );
+}
+
+/// A succession usage's slots in order: the prefix, `succession`, the declaration,
+/// `first`, the source end, `then`, the target end and the body.
+type SuccessionAsUsageSlots = (
+    Option<SyntaxNode>,
+    Option<SyntaxToken>,
+    Option<SyntaxNode>,
+    Option<SyntaxToken>,
+    Option<SyntaxNode>,
+    Option<SyntaxToken>,
+    Option<SyntaxNode>,
+    Option<SyntaxNode>,
+);
+
+/// A succession usage's slots, re-derived by position, asserting the shape: the prefix,
+/// `succession` and the declaration together or not at all, `first`, an end, `then`, an
+/// end and the body, each once (`SysML` 8.2.2.13.3). `first` and `then` are asserted
+/// present: `at_succession_as_usage` (`crates/sv2-syntax/src/parser/succession.rs`)
+/// begins the node only where both are written.
+fn succession_as_usage_slots(node: &SyntaxNode) -> SuccessionAsUsageSlots {
+    let mut rest = node
+        .children_with_tokens()
+        .filter(|element| !sv2_syntax::is_trivia(element.kind()))
+        .peekable();
+    let mut take = |kind: SyntaxKind| rest.next_if(|element| element.kind() == kind);
+    let prefix = take(SyntaxKind::UsagePrefix).and_then(SyntaxElement::into_node);
+    let keyword = take(SyntaxKind::KwSuccession).and_then(SyntaxElement::into_token);
+    let declaration = take(SyntaxKind::UsageDeclaration).and_then(SyntaxElement::into_node);
+    let first = take(SyntaxKind::KwFirst).and_then(SyntaxElement::into_token);
+    let source = take(SyntaxKind::ConnectorEndMember).and_then(SyntaxElement::into_node);
+    let then = take(SyntaxKind::KwThen).and_then(SyntaxElement::into_token);
+    let target = take(SyntaxKind::ConnectorEndMember).and_then(SyntaxElement::into_node);
+    let body = take(SyntaxKind::UsageBody).and_then(SyntaxElement::into_node);
+    let left: Vec<SyntaxKind> = rest.map(|element| element.kind()).collect();
+    assert!(
+        prefix.is_some()
+            && keyword.is_some() == declaration.is_some()
+            && first.is_some()
+            && source.is_some()
+            && then.is_some()
+            && target.is_some()
+            && body.is_some()
+            && left.is_empty(),
+        "a succession usage is a prefix, an optional `succession` and declaration, `first`, \
+         an end, `then`, an end and a body, at {:?}; left over: {left:?}",
+        node.text_range()
+    );
+    // The prefix, the declaration and the source end hold no `succession`, `first` or
+    // `then` keyword and no connector end. A prefix is `ref`, `end` and a cross feature,
+    // and `#` keywords; a cross feature and a declaration are an identification and
+    // specialization parts naming types and features, with multiplicity bounds that are
+    // literals or references (`SysML` 8.2.2.6.2, `KerML` 8.2.5.11); a connector end is a
+    // cross multiplicity, a name and a reference (8.2.2.13.1). None of them can write
+    // one. This makes the view's own-token helper reading descendant tokens, and its ends
+    // reading descendants, equivalent: those three are the only slots before the target
+    // end and the `then` in preorder. Only those three are scanned, never the body.
+    //
+    // A `UsageDeclaration` is NOT excluded from the prefix: a cross feature has one, so
+    // `declaration()` reading descendants is observable, and a hand-written case in
+    // `tests/positive.rs` catches it.
+    assert!(
+        !prefix
+            .iter()
+            .chain(declaration.iter())
+            .chain(source.iter())
+            .any(|slot| {
+                // `skip(1)`: the scan starts at the slot itself, and a source end is one.
+                slot.descendants_with_tokens().skip(1).any(|element| {
+                    matches!(
+                        element.kind(),
+                        SyntaxKind::KwSuccession
+                            | SyntaxKind::KwFirst
+                            | SyntaxKind::KwThen
+                            | SyntaxKind::ConnectorEndMember
+                    )
+                })
+            }),
+        "a succession usage's prefix, declaration or source end holds a keyword or an end \
+         of its own, at {:?}",
+        node.text_range()
+    );
+    (
+        prefix,
+        keyword,
+        declaration,
+        first,
+        source,
+        then,
+        target,
+        body,
+    )
+}
+
+/// What `SuccessionAsUsage` must satisfy at every node, whatever the tree (`SysML`
+/// 8.2.2.13.3). Every slot is raw, having no view yet, and the keywords are tokens.
+fn assert_succession_as_usage_accessor(node: &SyntaxNode) {
+    let cast = SuccessionAsUsage::cast(node.clone());
+    assert_eq!(
+        cast.is_some(),
+        node.kind() == SyntaxKind::SuccessionAsUsage,
+        "SuccessionAsUsage::cast disagreed with node.kind() at {:?} {:?}",
+        node.kind(),
+        node.text_range()
+    );
+    let Some(succession) = cast else {
+        return;
+    };
+
+    // (a) round trip.
+    assert_eq!(
+        succession.syntax(),
+        node,
+        "SuccessionAsUsage::syntax did not return the node it was cast from, at {:?}",
+        node.text_range()
+    );
+
+    // (b) the shape, and (c) the differential: each accessor returns exactly the slot
+    // re-derived by position.
+    let read = || {
+        (
+            succession.prefix(),
+            succession.succession_keyword(),
+            succession.declaration(),
+            succession.first_keyword(),
+            succession.source_end(),
+            succession.then_keyword(),
+            succession.target_end(),
+            succession.body(),
+        )
+    };
+    assert_eq!(
+        read(),
+        succession_as_usage_slots(node),
+        "a SuccessionAsUsage accessor disagrees with the slot written, at {:?}",
+        node.text_range()
+    );
+
+    // (d) idempotent.
+    assert_eq!(
+        read(),
+        read(),
+        "a SuccessionAsUsage accessor disagreed with itself between two calls"
     );
 }
