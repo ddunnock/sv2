@@ -5515,3 +5515,174 @@ fn the_steps_of_take_picture_are_a_keyword_a_declaration_and_a_semicolon() {
         "two steps, each `step <declaration>;`"
     );
 }
+
+/// What a connector's accessors answer, as text, with the declaration's kind beside its
+/// text. Each text is trimmed: where the trivia between two slots is attached is the
+/// parser's choice, and the clause says nothing about it.
+type ConnectorSummary = [Option<String>; 6];
+
+/// Every connector under `root`, in preorder, as a [`ConnectorSummary`].
+fn connectors(root: &SyntaxNode) -> Vec<ConnectorSummary> {
+    let text = |node: Option<SyntaxNode>| node.map(|n| n.text().to_string().trim().to_owned());
+    root.descendants()
+        .filter_map(sv2_ast::Connector::cast)
+        .map(|connector| {
+            [
+                text(connector.prefix()),
+                connector
+                    .connector_keyword()
+                    .map(|keyword| keyword.text().to_owned()),
+                connector
+                    .declaration()
+                    .map(|declaration| format!("{:?}", declaration.kind())),
+                text(connector.declaration()),
+                text(connector.value_part()),
+                text(connector.body()),
+            ]
+        })
+        .collect()
+}
+
+/// One expected [`ConnectorSummary`]; `declaration` is the kind and the text, or `None`.
+fn connector_row(
+    prefix: &str,
+    declaration: Option<(&str, &str)>,
+    value: Option<&str>,
+    body: &str,
+) -> ConnectorSummary {
+    [
+        Some(prefix.to_owned()),
+        Some("connector".to_owned()),
+        declaration.map(|(kind, _)| kind.to_owned()),
+        declaration.map(|(_, text)| text.to_owned()),
+        value.map(str::to_owned),
+        Some(body.to_owned()),
+    ]
+}
+
+/// `Connectors.kerml` writes a connector in each of the first alternative's shapes and in
+/// the binary form, with and without a name:
+///
+/// ```text
+///   line 7:   connector c1 from a to b;
+///   line 8:   abstract connector c2 = c1;
+///   line 9:   connector = c2 {
+///   line 10:      end feature references a;
+///   line 11:      end feature references b;
+///   line 12:  }
+///   line 34:  connector :> a.c1 from a.a to a.b;
+/// ```
+///
+/// `Connector = FeaturePrefix 'connector' ( FeatureDeclaration? ValuePart? |
+/// ConnectorDeclaration ) TypeBody`, and `BinaryConnectorDeclaration = (
+/// FeatureDeclaration? 'from' | ... )? ConnectorEndMember 'to' ConnectorEndMember`
+/// (`KerML` 8.2.5.5.1). So `c1` and line 34's are binary declarations, the `from`
+/// included; `c2` is a bare `FeatureDeclaration` and a value; line 9's connector has no
+/// declaration, only a value and a braced body.
+#[test]
+fn the_connectors_of_connectors_kerml_answer_each_declaration_form() {
+    let root = tree_of("vendor/corpus/kerml/src/examples/Simple Tests/Connectors.kerml");
+    let binary = "BinaryConnectorDeclaration";
+    assert_eq!(
+        connectors(&root),
+        [
+            connector_row("", Some((binary, "c1 from a to b")), None, ";"),
+            connector_row(
+                "abstract",
+                Some(("FeatureDeclaration", "c2")),
+                Some("= c1"),
+                ";"
+            ),
+            connector_row(
+                "",
+                None,
+                Some("= c2"),
+                "{\n\t\t\tend feature references a;\n\t\t\tend feature references b;\n\t\t}"
+            ),
+            connector_row("", Some((binary, ":> a.c1 from a.a to a.b")), None, ";"),
+        ],
+        "four connectors: two binary, one declared with a value, one with a value alone"
+    );
+}
+
+/// `ProductSelection_N_ary.kerml` writes the n-ary form twice, the second time with a
+/// multiplicity on each end:
+///
+/// ```text
+///   line 122:  connector ps1 : ProductSelection (myCart, products, myAccount);
+///   line 124:  connector ps2 : ProductSelection ([1] myCart, [0..1] products, [1] myAccount);
+/// ```
+///
+/// `NaryConnectorDeclaration = FeatureDeclaration? '(' ConnectorEndMember ','
+/// ConnectorEndMember ( ',' ConnectorEndMember )* ')'` (`KerML` 8.2.5.5.1): the
+/// declaration runs from the name to the `)`, and no value is written.
+#[test]
+fn the_connectors_of_product_selection_n_ary_are_n_ary_declarations() {
+    let root = tree_of(
+        "vendor/corpus/kerml/src/examples/Association Examples/ProductSelection_N_ary.kerml",
+    );
+    let nary = "NaryConnectorDeclaration";
+    assert_eq!(
+        connectors(&root),
+        [
+            connector_row(
+                "",
+                Some((nary, "ps1 : ProductSelection (myCart, products, myAccount)")),
+                None,
+                ";"
+            ),
+            connector_row(
+                "",
+                Some((
+                    nary,
+                    "ps2 : ProductSelection ([1] myCart, [0..1] products, [1] myAccount)"
+                )),
+                None,
+                ";"
+            ),
+        ],
+        "two n-ary connectors, each `connector <declaration>;`"
+    );
+}
+
+/// Two connectors written by hand, because no tree in the repository writes a connector
+/// whose prefix holds a cross feature, or one whose value owns a body of its own (both
+/// pinned by `tests/corpus_counts.rs`):
+///
+/// ```text
+///   end x[1] connector c : C;
+///   connector d : C = x.{in y; y};
+/// ```
+///
+/// `FeaturePrefix = EndFeaturePrefix OwnedCrossFeatureMember? | ...` (`KerML` 8.2.4.3.1),
+/// so `c`'s prefix is `end x[1]`, whose declaration `x[1]` is the prefix's. `d`'s value is
+/// a `CollectExpression` (8.2.5.8.2) whose `ExpressionBody` (8.2.5.8.3) owns the feature
+/// `in y;`, ending in a `TypeBody` of its own: the connector's body is the `;` after the
+/// value. Neither writes `from`, `to` or a `(` before its `=`, so both are the first
+/// alternative (8.2.5.5.1).
+#[test]
+fn a_connector_answers_its_own_declaration_value_and_body_not_those_nested_in_them() {
+    let root = trees::tree(
+        "class P { end x[1] connector c : C; connector d : C = x.{in y; y}; }",
+        sv2_syntax::Language::KerMl,
+    );
+    let feature = "FeatureDeclaration";
+    assert_eq!(
+        connectors(&root),
+        [
+            connector_row("end x[1]", Some((feature, "c : C")), None, ";"),
+            connector_row("", Some((feature, "d : C")), Some("= x.{in y; y}"), ";"),
+        ],
+        "each connector's declaration, value and body are its own"
+    );
+    // `in y;` ends in a `;` body too, so text cannot tell the two bodies apart. The
+    // clause puts the TypeBody last, so the connector's body is its last child.
+    for connector in root.descendants().filter_map(sv2_ast::Connector::cast) {
+        assert_eq!(
+            connector.body(),
+            connector.syntax().last_child(),
+            "the body is the connector's own, at {:?}",
+            connector.syntax().text_range()
+        );
+    }
+}

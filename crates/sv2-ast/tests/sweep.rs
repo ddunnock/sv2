@@ -11,13 +11,13 @@ mod trees;
 use sv2_ast::{
     AliasMember, AstNode, BinaryOperatorExpression, ClassificationExpression,
     ConditionalBinaryOperatorExpression, ConditionalExpression, ConjugatedPortDefinition,
-    ConjugatedPortDefinitionMember, Definition, DefinitionPrefix, Dependency, ElementFilterMember,
-    EnumerationDefinition, ExtendedDefinition, ExtentExpression, Feature, FilterPackage,
-    Identification, Import, ImportDeclaration, LibraryPackage, MemberPrefix, MembershipImport,
-    MetaclassificationExpression, MetadataDefinition, NamespaceFeatureMember, NamespaceImport,
-    NonFeatureMember, OccurrenceDefinitionPrefix, OwnedAnnotation, Package, PackageBody,
-    PackageDeclaration, PackageMember, QualifiedName, RelationshipBody, RootNamespace, Step,
-    UnaryOperatorExpression, UseCaseDefinition, VisibilityIndicator,
+    ConjugatedPortDefinitionMember, Connector, Definition, DefinitionPrefix, Dependency,
+    ElementFilterMember, EnumerationDefinition, ExtendedDefinition, ExtentExpression, Feature,
+    FilterPackage, Identification, Import, ImportDeclaration, LibraryPackage, MemberPrefix,
+    MembershipImport, MetaclassificationExpression, MetadataDefinition, NamespaceFeatureMember,
+    NamespaceImport, NonFeatureMember, OccurrenceDefinitionPrefix, OwnedAnnotation, Package,
+    PackageBody, PackageDeclaration, PackageMember, QualifiedName, RelationshipBody, RootNamespace,
+    Step, UnaryOperatorExpression, UseCaseDefinition, VisibilityIndicator,
 };
 use sv2_syntax::{SyntaxElement, SyntaxKind, SyntaxNode, SyntaxToken};
 
@@ -4886,6 +4886,130 @@ fn assert_step_accessor(node: &SyntaxNode) {
     );
 }
 
+/// The declaration kinds a connector may hold, one per form (`KerML` 8.2.5.5.1).
+const CONNECTOR_DECLARATIONS: [SyntaxKind; 3] = [
+    SyntaxKind::FeatureDeclaration,
+    SyntaxKind::BinaryConnectorDeclaration,
+    SyntaxKind::NaryConnectorDeclaration,
+];
+
+/// A connector's prefix, keyword, declaration, value and body, in that order.
+type ConnectorSlots = (
+    Option<SyntaxNode>,
+    Option<SyntaxToken>,
+    Option<SyntaxNode>,
+    Option<SyntaxNode>,
+    Option<SyntaxNode>,
+);
+
+/// A connector's slots, re-derived by position: the prefix, `connector`, at most one
+/// declaration of any of the three forms, a value, and the body. Asserts the shape.
+fn connector_slots(node: &SyntaxNode) -> ConnectorSlots {
+    let mut rest = node
+        .children_with_tokens()
+        .filter(|element| !sv2_syntax::is_trivia(element.kind()))
+        .peekable();
+    let prefix = rest
+        .next_if(|element| element.kind() == SyntaxKind::FeaturePrefix)
+        .and_then(SyntaxElement::into_node);
+    let keyword = rest
+        .next_if(|element| element.kind() == SyntaxKind::KwConnector)
+        .and_then(SyntaxElement::into_token);
+    let declaration = rest
+        .next_if(|element| CONNECTOR_DECLARATIONS.contains(&element.kind()))
+        .and_then(SyntaxElement::into_node);
+    let value = rest
+        .next_if(|element| element.kind() == SyntaxKind::ValuePart)
+        .and_then(SyntaxElement::into_node);
+    let body = rest
+        .next_if(|element| element.kind() == SyntaxKind::TypeBody)
+        .and_then(SyntaxElement::into_node);
+    let left: Vec<SyntaxKind> = rest.map(|element| element.kind()).collect();
+    assert!(
+        prefix.is_some() && body.is_some() && left.is_empty(),
+        "a connector is a prefix, `connector`, a declaration, a value and a body, at {:?}; \
+         left over: {left:?}",
+        node.text_range()
+    );
+    // The prefix holds no `connector` keyword. `FeaturePrefix` is `EndFeaturePrefix
+    // OwnedCrossFeatureMember? | BasicFeaturePrefix`, then `#` metadata (8.2.4.3.1); a
+    // cross feature is a basic prefix and a declaration, and a multiplicity bound is a
+    // literal or a reference (8.2.5.11), so nothing in it can write a connector. This makes
+    // `connector_keyword()` reading descendant tokens equivalent: the prefix is the only
+    // slot before the keyword in preorder. Only the prefix is scanned.
+    assert!(
+        !prefix.iter().any(|prefix| {
+            prefix
+                .descendants_with_tokens()
+                .any(|element| element.kind() == SyntaxKind::KwConnector)
+        }),
+        "a connector's prefix holds a `connector` keyword, at {:?}",
+        node.text_range()
+    );
+    // Only the first alternative, `FeatureDeclaration? ValuePart?`, writes a value; a
+    // `ConnectorDeclaration` is followed directly by the body (8.2.5.5.1).
+    assert!(
+        value.is_none()
+            || declaration
+                .as_ref()
+                .is_none_or(|declaration| declaration.kind() == SyntaxKind::FeatureDeclaration),
+        "a connector writes a value after a connector declaration, at {:?}",
+        node.text_range()
+    );
+    (prefix, keyword, declaration, value, body)
+}
+
+/// What `Connector` must satisfy at every node, whatever the tree (`KerML` 8.2.5.5.1).
+/// Every slot is raw, having no view yet or (the declaration) more than one kind, and the
+/// keyword is a token.
+fn assert_connector_accessor(node: &SyntaxNode) {
+    let is_connector = node.kind() == SyntaxKind::Connector;
+    let cast = Connector::cast(node.clone());
+    assert_eq!(
+        cast.is_some(),
+        is_connector,
+        "Connector::cast disagreed with node.kind() at {:?} {:?}",
+        node.kind(),
+        node.text_range()
+    );
+    let Some(connector) = cast else {
+        return;
+    };
+
+    // (a) round trip.
+    assert_eq!(
+        connector.syntax(),
+        node,
+        "Connector::syntax did not return the node it was cast from, at {:?}",
+        node.text_range()
+    );
+
+    // (b) the shape, and (c) the differential: each accessor returns exactly the slot
+    // re-derived by position.
+    let read = || {
+        (
+            connector.prefix(),
+            connector.connector_keyword(),
+            connector.declaration(),
+            connector.value_part(),
+            connector.body(),
+        )
+    };
+    assert_eq!(
+        read(),
+        connector_slots(node),
+        "a Connector accessor disagrees with the slot written, at {:?}",
+        node.text_range()
+    );
+
+    // (d) idempotent.
+    assert_eq!(
+        read(),
+        read(),
+        "a Connector accessor disagreed with itself between two calls"
+    );
+}
+
 /// Every per-kind assertion for the namespace layer: the root, members, imports, names and annotations, at one node.
 fn assert_namespace_layer_accessors(node: &SyntaxNode) {
     assert_root_namespace_accessor(node);
@@ -4951,6 +5075,7 @@ fn assert_definition_layer_accessors(node: &SyntaxNode) {
 fn assert_core_layer_accessors(node: &SyntaxNode) {
     assert_feature_accessor(node);
     assert_step_accessor(node);
+    assert_connector_accessor(node);
 }
 
 /// Every per-kind assertion for the expression layer (`KerML` 8.2.5.8), at one node.
