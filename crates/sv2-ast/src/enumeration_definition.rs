@@ -6,6 +6,7 @@
 use sv2_syntax::{SyntaxElement, SyntaxKind, SyntaxNode, SyntaxToken};
 
 use crate::ast_node::AstNode;
+use crate::definition_declaration::DefinitionDeclaration;
 
 /// An enumeration definition.
 ///
@@ -31,9 +32,9 @@ use crate::ast_node::AstNode;
 /// (`EnumerationBody`, 8.2.2.8; 7.8.2), and `enum def F;` written inside one is an `Error`,
 /// not a definition (`definition-in-body.sysml` beside the case above).
 ///
-/// `DefinitionExtensionKeyword`, `DefinitionDeclaration` and `EnumerationBody` have kinds
-/// of their own and no views yet, so they are returned raw until they do. The keywords are
-/// this node's own tokens.
+/// `DefinitionDeclaration` has a view and is returned typed. `DefinitionExtensionKeyword`
+/// and `EnumerationBody` have kinds of their own and no views yet, so they are returned raw
+/// until they do. The keywords are this node's own tokens.
 // node: EnumerationDefinition
 pub struct EnumerationDefinition(SyntaxNode);
 
@@ -83,10 +84,11 @@ impl EnumerationDefinition {
     /// Built even when nothing is written, so present and zero width after a `def` with no
     /// name.
     ///
-    /// A raw `SyntaxNode` of kind `DefinitionDeclaration`, because that kind has no view
-    /// yet.
-    pub fn declaration(&self) -> Option<SyntaxNode> {
+    /// Typed: its identification and its subclassification part belong to that node, so
+    /// ask it.
+    pub fn declaration(&self) -> Option<DefinitionDeclaration> {
         self.child(SyntaxKind::DefinitionDeclaration)
+            .and_then(DefinitionDeclaration::cast)
     }
 
     /// The `EnumerationBody`: `;`, or `{` and its enumerated values and annotations and

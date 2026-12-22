@@ -6,6 +6,7 @@
 use sv2_syntax::{SyntaxElement, SyntaxKind, SyntaxNode, SyntaxToken};
 
 use crate::ast_node::AstNode;
+use crate::definition_declaration::DefinitionDeclaration;
 use crate::occurrence_definition_prefix::OccurrenceDefinitionPrefix;
 
 /// A constraint definition.
@@ -30,9 +31,9 @@ use crate::occurrence_definition_prefix::OccurrenceDefinitionPrefix;
 /// therefore a missing node, never a node missing its keyword, and the keyword accessors
 /// answer `None` on no tree this parser builds.
 ///
-/// The prefix has a view and is returned typed. `DefinitionDeclaration` and
-/// `CalculationBody` have kinds of their own and no views yet, so they are returned raw
-/// until they do. The keywords are this node's own tokens.
+/// The prefix and the declaration have views and are returned typed. `CalculationBody` has
+/// a kind of its own and no view yet, so it is returned raw until it does. The keywords are
+/// this node's own tokens.
 // node: ConstraintDefinition
 pub struct ConstraintDefinition(SyntaxNode);
 
@@ -79,10 +80,11 @@ impl ConstraintDefinition {
     /// Built even when nothing is written, so present and zero width after a `def` with
     /// no name.
     ///
-    /// A raw `SyntaxNode` of kind `DefinitionDeclaration`, because that kind has no view
-    /// yet.
-    pub fn declaration(&self) -> Option<SyntaxNode> {
+    /// Typed: its identification and its subclassification part belong to that node, so
+    /// ask it.
+    pub fn declaration(&self) -> Option<DefinitionDeclaration> {
         self.child(SyntaxKind::DefinitionDeclaration)
+            .and_then(DefinitionDeclaration::cast)
     }
 
     /// The `CalculationBody`: `;`, or `{` and its items and `}`. Zero width when neither

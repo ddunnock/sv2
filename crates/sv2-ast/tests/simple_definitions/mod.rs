@@ -98,7 +98,10 @@ impl Read {
         def_keyword: Option<SyntaxToken>,
         definition: Option<Definition>,
     ) -> Self {
-        let declaration = definition.as_ref().and_then(Definition::declaration);
+        let declaration = definition
+            .as_ref()
+            .and_then(Definition::declaration)
+            .map(|declaration| declaration.syntax().clone());
         let body = definition.as_ref().and_then(Definition::body);
         Self {
             syntax,
@@ -497,8 +500,14 @@ fn read_requirement(node: &SyntaxNode) -> Option<Read> {
         prefix: view.prefix().map(|prefix| prefix.syntax().clone()),
         keyword: view.requirement_keyword(),
         def_keyword: view.def_keyword(),
-        tail: vec![view.declaration(), view.body()],
-        declaration: view.declaration(),
+        tail: vec![
+            view.declaration()
+                .map(|declaration| declaration.syntax().clone()),
+            view.body(),
+        ],
+        declaration: view
+            .declaration()
+            .map(|declaration| declaration.syntax().clone()),
         body: view.body(),
     })
 }
@@ -509,8 +518,14 @@ fn read_concern(node: &SyntaxNode) -> Option<Read> {
         prefix: view.prefix().map(|prefix| prefix.syntax().clone()),
         keyword: view.concern_keyword(),
         def_keyword: view.def_keyword(),
-        tail: vec![view.declaration(), view.body()],
-        declaration: view.declaration(),
+        tail: vec![
+            view.declaration()
+                .map(|declaration| declaration.syntax().clone()),
+            view.body(),
+        ],
+        declaration: view
+            .declaration()
+            .map(|declaration| declaration.syntax().clone()),
         body: view.body(),
     })
 }
@@ -521,8 +536,14 @@ fn read_view(node: &SyntaxNode) -> Option<Read> {
         prefix: view.prefix().map(|prefix| prefix.syntax().clone()),
         keyword: view.view_keyword(),
         def_keyword: view.def_keyword(),
-        tail: vec![view.declaration(), view.body()],
-        declaration: view.declaration(),
+        tail: vec![
+            view.declaration()
+                .map(|declaration| declaration.syntax().clone()),
+            view.body(),
+        ],
+        declaration: view
+            .declaration()
+            .map(|declaration| declaration.syntax().clone()),
         body: view.body(),
     })
 }
@@ -533,8 +554,14 @@ fn read_viewpoint(node: &SyntaxNode) -> Option<Read> {
         prefix: view.prefix().map(|prefix| prefix.syntax().clone()),
         keyword: view.viewpoint_keyword(),
         def_keyword: view.def_keyword(),
-        tail: vec![view.declaration(), view.body()],
-        declaration: view.declaration(),
+        tail: vec![
+            view.declaration()
+                .map(|declaration| declaration.syntax().clone()),
+            view.body(),
+        ],
+        declaration: view
+            .declaration()
+            .map(|declaration| declaration.syntax().clone()),
         body: view.body(),
     })
 }
@@ -545,8 +572,14 @@ fn read_constraint(node: &SyntaxNode) -> Option<Read> {
         prefix: view.prefix().map(|prefix| prefix.syntax().clone()),
         keyword: view.constraint_keyword(),
         def_keyword: view.def_keyword(),
-        tail: vec![view.declaration(), view.body()],
-        declaration: view.declaration(),
+        tail: vec![
+            view.declaration()
+                .map(|declaration| declaration.syntax().clone()),
+            view.body(),
+        ],
+        declaration: view
+            .declaration()
+            .map(|declaration| declaration.syntax().clone()),
         body: view.body(),
     })
 }
@@ -557,8 +590,14 @@ fn read_calculation(node: &SyntaxNode) -> Option<Read> {
         prefix: view.prefix().map(|prefix| prefix.syntax().clone()),
         keyword: view.calc_keyword(),
         def_keyword: view.def_keyword(),
-        tail: vec![view.declaration(), view.body()],
-        declaration: view.declaration(),
+        tail: vec![
+            view.declaration()
+                .map(|declaration| declaration.syntax().clone()),
+            view.body(),
+        ],
+        declaration: view
+            .declaration()
+            .map(|declaration| declaration.syntax().clone()),
         body: view.body(),
     })
 }
@@ -569,8 +608,14 @@ fn read_action(node: &SyntaxNode) -> Option<Read> {
         prefix: view.prefix().map(|prefix| prefix.syntax().clone()),
         keyword: view.action_keyword(),
         def_keyword: view.def_keyword(),
-        tail: vec![view.declaration(), view.body()],
-        declaration: view.declaration(),
+        tail: vec![
+            view.declaration()
+                .map(|declaration| declaration.syntax().clone()),
+            view.body(),
+        ],
+        declaration: view
+            .declaration()
+            .map(|declaration| declaration.syntax().clone()),
         body: view.body(),
     })
 }
@@ -581,8 +626,14 @@ fn read_analysis_case(node: &SyntaxNode) -> Option<Read> {
         prefix: view.prefix().map(|prefix| prefix.syntax().clone()),
         keyword: view.analysis_keyword(),
         def_keyword: view.def_keyword(),
-        tail: vec![view.declaration(), view.body()],
-        declaration: view.declaration(),
+        tail: vec![
+            view.declaration()
+                .map(|declaration| declaration.syntax().clone()),
+            view.body(),
+        ],
+        declaration: view
+            .declaration()
+            .map(|declaration| declaration.syntax().clone()),
         body: view.body(),
     })
 }
@@ -593,8 +644,14 @@ fn read_verification_case(node: &SyntaxNode) -> Option<Read> {
         prefix: view.prefix().map(|prefix| prefix.syntax().clone()),
         keyword: view.verification_keyword(),
         def_keyword: view.def_keyword(),
-        tail: vec![view.declaration(), view.body()],
-        declaration: view.declaration(),
+        tail: vec![
+            view.declaration()
+                .map(|declaration| declaration.syntax().clone()),
+            view.body(),
+        ],
+        declaration: view
+            .declaration()
+            .map(|declaration| declaration.syntax().clone()),
         body: view.body(),
     })
 }
@@ -605,8 +662,14 @@ fn read_state(node: &SyntaxNode) -> Option<Read> {
         prefix: view.prefix().map(|prefix| prefix.syntax().clone()),
         keyword: view.state_keyword(),
         def_keyword: view.def_keyword(),
-        tail: vec![view.declaration(), view.body()],
-        declaration: view.declaration(),
+        tail: vec![
+            view.declaration()
+                .map(|declaration| declaration.syntax().clone()),
+            view.body(),
+        ],
+        declaration: view
+            .declaration()
+            .map(|declaration| declaration.syntax().clone()),
         body: view.body(),
     })
 }
@@ -617,8 +680,14 @@ fn read_interface(node: &SyntaxNode) -> Option<Read> {
         prefix: view.prefix().map(|prefix| prefix.syntax().clone()),
         keyword: view.interface_keyword(),
         def_keyword: view.def_keyword(),
-        tail: vec![view.declaration(), view.body()],
-        declaration: view.declaration(),
+        tail: vec![
+            view.declaration()
+                .map(|declaration| declaration.syntax().clone()),
+            view.body(),
+        ],
+        declaration: view
+            .declaration()
+            .map(|declaration| declaration.syntax().clone()),
         body: view.body(),
     })
 }
