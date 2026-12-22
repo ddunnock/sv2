@@ -3196,7 +3196,11 @@ fn the_requirement_definitions_of_requirement_test_read_their_keywords_declarati
                 requirement
                     .declaration()
                     .map(|declaration| declaration.syntax().text().to_string()),
-                requirement.body().as_ref().and_then(opening),
+                requirement
+                    .body()
+                    .as_ref()
+                    .map(AstNode::syntax)
+                    .and_then(opening),
             )
         })
         .collect();
@@ -3249,7 +3253,11 @@ fn the_concern_definition_of_view_test_reads_its_keywords_declaration_and_body()
                 concern
                     .declaration()
                     .map(|declaration| declaration.syntax().text().to_string()),
-                concern.body().as_ref().and_then(opening),
+                concern
+                    .body()
+                    .as_ref()
+                    .map(AstNode::syntax)
+                    .and_then(opening),
             )
         })
         .collect();
@@ -3338,7 +3346,11 @@ fn the_viewpoint_definition_of_view_test_reads_its_keywords_declaration_and_body
                 viewpoint
                     .declaration()
                     .map(|declaration| declaration.syntax().text().to_string()),
-                viewpoint.body().as_ref().and_then(opening),
+                viewpoint
+                    .body()
+                    .as_ref()
+                    .map(AstNode::syntax)
+                    .and_then(opening),
             )
         })
         .collect();
@@ -6377,5 +6389,74 @@ fn the_declarations_of_generalization_example_answer_name_and_specialization() {
             row("Person", None),
         ],
         "six declarations, three specializing"
+    );
+}
+
+/// `8-Requirements.sysml` declares two requirement definitions, one in each alternative
+/// of the body:
+///
+/// ```text
+///   line 68:  requirement def <'1'> MassLimitationRequirement {
+///               /* The optional requirement ID ... */            a comment
+///               // The requirement text is given ...             trivia, not an item
+///               doc /* The actual mass shall be ... */           a documentation
+///               attribute massActual: MassValue;
+///               attribute massReqd: MassValue;
+///               require constraint { ... }                       a requirement constraint
+///             }
+///   line 88:  requirement def <'2'> ReliabilityRequirement;
+/// ```
+///
+/// `RequirementBody : Type = ';' | '{' RequirementBodyItem* '}'` (`SysML` 8.2.2.21.1).
+/// A `/* */` comment is a `Comment` element (`Comment = ( 'comment' Identification ... )?
+/// REGULAR_COMMENT`, 8.2.2.4.1) and so an item, and `require` opens a
+/// `RequirementConstraintMember`, which `RequirementBodyItem` names; the `//` line is a
+/// note, trivia (`KerML` 8.2.2.3), and no item at all. So the braced body holds five
+/// items between its braces, and the other holds its `;` alone.
+#[test]
+fn the_requirement_definitions_of_8_requirements_write_both_body_alternatives() {
+    let root = tree_of("vendor/corpus/sysml/src/validation/08-Requirements/8-Requirements.sysml");
+    let bodies: Vec<sv2_ast::RequirementBody> = root
+        .descendants()
+        .filter_map(sv2_ast::RequirementDefinition::cast)
+        .filter_map(|definition| definition.body())
+        .collect();
+    let kinds = |body: &sv2_ast::RequirementBody| {
+        [
+            body.semicolon_token().map(|token| token.kind()),
+            body.l_brace_token().map(|token| token.kind()),
+            body.r_brace_token().map(|token| token.kind()),
+        ]
+    };
+    assert_eq!(
+        bodies.iter().map(kinds).collect::<Vec<_>>(),
+        [
+            [None, Some(SyntaxKind::LBrace), Some(SyntaxKind::RBrace)],
+            [Some(SyntaxKind::Semicolon), None, None],
+        ],
+        "two requirement definitions, braced then `;`"
+    );
+    let starts = [
+        "/*\n\t\t\t * The optional requirement ID",
+        "doc /* The actual mass shall be",
+        "attribute massActual: MassValue;",
+        "attribute massReqd: MassValue;",
+        "require constraint {",
+    ];
+    let items: Vec<String> = bodies
+        .first()
+        .map(|body| body.items().map(|item| item.text().to_string()).collect())
+        .unwrap_or_default();
+    assert_eq!(items.len(), starts.len(), "five items: {items:#?}");
+    for (item, start) in items.iter().zip(starts) {
+        assert!(
+            item.starts_with(start),
+            "an item of the braced body begins `{start}`, not {item:?}"
+        );
+    }
+    assert_eq!(
+        bodies.get(1).map(|body| body.items().count()),
+        Some(0),
+        "the `;` body holds no item"
     );
 }
