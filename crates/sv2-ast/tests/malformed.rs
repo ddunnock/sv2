@@ -7,7 +7,7 @@ mod trees;
 
 use sv2_ast::{
     AliasMember, AstNode, AttributeDefinition, BinaryOperatorExpression, BindingConnector,
-    ClassificationExpression, ConditionalBinaryOperatorExpression, ConditionalExpression,
+    ClassificationExpression, Comment, ConditionalBinaryOperatorExpression, ConditionalExpression,
     ConjugatedPortDefinition, ConjugatedPortDefinitionMember, Connector, Definition,
     DefinitionPrefix, Dependency, ElementFilterMember, EnumerationDefinition, ExtendedDefinition,
     ExtentExpression, Feature, FilterPackage, Identification, Import, LibraryPackage, MemberPrefix,
@@ -5268,6 +5268,65 @@ fn a_binding_connector_without_its_second_end_keeps_its_declaration_and_body() {
             .collect::<Vec<_>>(),
         [semicolon],
         "one diagnostic, at the `;` where the second end was expected: {:?}",
+        parse.errors()
+    );
+}
+
+/// `comment/body-missing.sysml`: `comment c about A` with no body, then `comment d /* d
+/// */`. The header states what it pins and where the outcome comes from.
+#[test]
+fn a_comment_without_its_body_reports_none_and_leaves_the_next_whole() {
+    let source = include_str!("malformed/comment/body-missing.sysml");
+    let parse = trees::parsed(source, Language::SysMl);
+    let root = parse.syntax();
+
+    // 1, 2a and 3. two comments: the first keeps its name and annotation and has no body,
+    // the second is whole.
+    let token = |token: Option<SyntaxToken>| token.map(|t| t.text().to_owned());
+    let read: Vec<[Option<String>; 3]> = root
+        .descendants()
+        .filter_map(Comment::cast)
+        .map(|comment| {
+            [
+                comment
+                    .identification()
+                    .map(|identification| identification.syntax().text().to_string()),
+                Some(
+                    comment
+                        .annotations()
+                        .map(|annotation| annotation.text().to_string())
+                        .collect::<Vec<_>>()
+                        .join(", "),
+                ),
+                token(comment.body()),
+            ]
+        })
+        .collect();
+    assert_eq!(
+        read,
+        [
+            [Some("c".to_owned()), Some("A".to_owned()), None],
+            [
+                Some("d".to_owned()),
+                Some(String::new()),
+                Some("/* d */".to_owned())
+            ],
+        ],
+        "the first comment has no body; the second is whole"
+    );
+
+    // 2b. reported, once, at the second `comment`.
+    let second = source
+        .find("\tcomment d")
+        .map(|at| at + 1)
+        .unwrap_or_default();
+    assert_eq!(
+        error_ranges(&parse)
+            .iter()
+            .map(|range| usize::from(range.start()))
+            .collect::<Vec<_>>(),
+        [second],
+        "one diagnostic, at the `comment` where the body was expected: {:?}",
         parse.errors()
     );
 }

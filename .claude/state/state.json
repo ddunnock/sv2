@@ -1,7 +1,7 @@
 {
   "schema_version": 2,
   "generated": {
-    "regenerated_utc": "2026-12-22T12:43:03Z",
+    "regenerated_utc": "2026-12-22T12:55:17Z",
     "gates": {
       "vendor": "pass",
       "namespace": "pass",
@@ -27,16 +27,16 @@
     },
     "ast_coverage": {
       "declared": 463,
-      "implemented": 64,
-      "unimplemented": 399,
+      "implemented": 65,
+      "unimplemented": 398,
       "absent": 0,
       "unproved": 0,
       "unswept": 0,
       "stray": 0,
-      "percent": 13.8
+      "percent": 14.0
     },
     "tests": {
-      "unit": 957,
+      "unit": 960,
       "snapshots": 8,
       "corpus_files": 311,
       "negative_cases": 299,
@@ -50,14 +50,14 @@
       "vendor_total": 332
     },
     "commits": [
+      "4d162f4 Merge ast-binding-connector",
+      "5329b75 Add the BindingConnector accessor",
       "5b2d7ca Merge ast-succession",
       "114d31b Add the Succession accessor",
       "8c899dc Merge ast-connector",
       "dd10f19 Add the Connector accessor",
       "c7ea4ee Merge ast-step",
-      "5ceec77 Add the Step accessor",
-      "c5783da Merge ast-feature",
-      "65466b4 Add the Feature accessor"
+      "5ceec77 Add the Step accessor"
     ]
   },
   "authored": {
