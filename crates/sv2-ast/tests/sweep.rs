@@ -12,9 +12,9 @@ use sv2_ast::{
     AliasMember, AstNode, BasicDefinitionPrefix, BinaryOperatorExpression, BindingConnector,
     ClassificationExpression, Comment, ConditionalBinaryOperatorExpression, ConditionalExpression,
     ConjugatedPortDefinition, ConjugatedPortDefinitionMember, Connector, Definition,
-    DefinitionPrefix, Dependency, Documentation, ElementFilterMember, EnumerationDefinition,
-    ExtendedDefinition, ExtentExpression, Feature, FilterPackage, Identification, Import,
-    ImportDeclaration, LibraryPackage, MemberPrefix, MembershipImport,
+    DefinitionPrefix, Dependency, Documentation, ElementFilterMember, EmptyMultiplicityMember,
+    EnumerationDefinition, ExtendedDefinition, ExtentExpression, Feature, FilterPackage,
+    Identification, Import, ImportDeclaration, LibraryPackage, MemberPrefix, MembershipImport,
     MetaclassificationExpression, MetadataDefinition, NamespaceFeatureMember, NamespaceImport,
     NonFeatureMember, OccurrenceDefinitionPrefix, OwnedAnnotation, Package, PackageBody,
     PackageDeclaration, PackageMember, QualifiedName, RelationshipBody, RootNamespace, Step,
@@ -2051,8 +2051,8 @@ fn assert_owned_annotation_accessor(node: &SyntaxNode) {
 }
 
 /// What `OccurrenceDefinitionPrefix` must satisfy at every node, whatever the tree. The
-/// basic prefix is typed; the other children are raw (`EmptyMultiplicityMember` and
-/// `DefinitionExtensionKeyword` have no views yet); `individual` is read as a bool.
+/// basic prefix and the empty multiplicity are typed; the extension keywords are raw
+/// (`DefinitionExtensionKeyword` has no view yet); `individual` is read as a bool.
 fn assert_occurrence_definition_prefix_accessor(node: &SyntaxNode) {
     let is_prefix = node.kind() == SyntaxKind::OccurrenceDefinitionPrefix;
     let cast = OccurrenceDefinitionPrefix::cast(node.clone());
@@ -2092,7 +2092,9 @@ fn assert_occurrence_definition_prefix_slots(
     assert_eq!(
         (
             prefix.basic_prefix().map(|basic| basic.syntax().clone()),
-            prefix.multiplicity(),
+            prefix
+                .multiplicity()
+                .map(|multiplicity| multiplicity.syntax().clone()),
             prefix.extension_keywords().collect::<Vec<_>>(),
         ),
         (
@@ -2264,6 +2266,75 @@ fn assert_basic_definition_prefix_accessor(node: &SyntaxNode) {
         read(),
         read(),
         "a BasicDefinitionPrefix accessor disagreed with itself between two calls"
+    );
+}
+
+/// What `EmptyMultiplicityMember` must satisfy at every node, whatever the tree (`SysML`
+/// 8.2.2.9.1). Its one child, the `EmptyMultiplicity`, is raw, having no view.
+fn assert_empty_multiplicity_member_accessor(node: &SyntaxNode) {
+    let cast = EmptyMultiplicityMember::cast(node.clone());
+    assert_eq!(
+        cast.is_some(),
+        node.kind() == SyntaxKind::EmptyMultiplicityMember,
+        "EmptyMultiplicityMember::cast disagreed with node.kind() at {:?} {:?}",
+        node.kind(),
+        node.text_range()
+    );
+    let Some(member) = cast else {
+        return;
+    };
+
+    // (a) round trip.
+    assert_eq!(
+        member.syntax(),
+        node,
+        "EmptyMultiplicityMember::syntax did not return the node it was cast from, at {:?}",
+        node.text_range()
+    );
+
+    // (b) the shape: `ownedRelatedElement += EmptyMultiplicity` and `EmptyMultiplicity =
+    // { }`, so the membership holds exactly one element, an `EmptyMultiplicity` holding
+    // nothing, and neither writes a byte. This is what makes taking the last child, or
+    // reading descendants, an equivalent mutation of `empty_multiplicity()`.
+    let elements: Vec<SyntaxElement> = node.children_with_tokens().collect();
+    let only = match elements.as_slice() {
+        [SyntaxElement::Node(only)] if only.kind() == SyntaxKind::EmptyMultiplicity => {
+            Some(only.clone())
+        }
+        _ => None,
+    };
+    assert!(
+        only.as_ref()
+            .is_some_and(|only| only.children_with_tokens().next().is_none())
+            && node.text_range().is_empty(),
+        "an EmptyMultiplicityMember is one empty EmptyMultiplicity and no text, at {:?}: {:?}",
+        node.text_range(),
+        elements.iter().map(SyntaxElement::kind).collect::<Vec<_>>()
+    );
+
+    // Where it is built: after `individual`, in an `OccurrenceDefinitionPrefix` or an
+    // `IndividualDefinition` (8.2.2.9.1), and nowhere else. Read from the parent, never the
+    // range: the node is zero width.
+    assert!(
+        node.parent().is_some_and(|parent| matches!(
+            parent.kind(),
+            SyntaxKind::OccurrenceDefinitionPrefix | SyntaxKind::IndividualDefinition
+        )),
+        "an EmptyMultiplicityMember outside an individual's prefix or definition, at {:?}",
+        node.text_range()
+    );
+
+    // (c) the differential, and (d) idempotent.
+    assert_eq!(
+        member.empty_multiplicity(),
+        only,
+        "empty_multiplicity() disagrees with the membership's one child, at {:?}",
+        node.text_range()
+    );
+    assert_eq!(
+        member.empty_multiplicity(),
+        member.empty_multiplicity(),
+        "empty_multiplicity() disagreed with itself between two calls"
     );
 }
 
@@ -4466,8 +4537,8 @@ struct IndividualShape {
 }
 
 /// What `IndividualDefinition` must satisfy at every node, whatever the tree. The
-/// `Definition` and the basic prefix are typed; the extension keywords and the
-/// multiplicity are raw, having no views; the keywords are the node's own tokens.
+/// `Definition`, the basic prefix and the multiplicity are typed; the extension keywords
+/// are raw, having no view; the keywords are the node's own tokens.
 fn assert_individual_definition_accessor(node: &SyntaxNode) {
     let view = sv2_ast::IndividualDefinition::cast(node.clone());
     assert_eq!(
@@ -4495,7 +4566,9 @@ fn assert_individual_definition_accessor(node: &SyntaxNode) {
             definition: view
                 .definition()
                 .map(|definition| definition.syntax().clone()),
-            multiplicity: view.multiplicity(),
+            multiplicity: view
+                .multiplicity()
+                .map(|multiplicity| multiplicity.syntax().clone()),
         },
         individual_definition_shape(node),
         "an IndividualDefinition accessor disagrees with the node's own elements, at {:?}",
@@ -5707,6 +5780,7 @@ fn assert_definition_layer_accessors(node: &SyntaxNode) {
     assert_occurrence_definition_prefix_accessor(node);
     assert_definition_prefix_accessor(node);
     assert_basic_definition_prefix_accessor(node);
+    assert_empty_multiplicity_member_accessor(node);
     assert_definition_accessor(node);
     assert_part_definition_accessor(node);
     assert_attribute_definition_accessor(node);

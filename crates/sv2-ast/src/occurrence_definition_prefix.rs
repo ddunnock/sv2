@@ -7,6 +7,7 @@ use sv2_syntax::{SyntaxElement, SyntaxKind, SyntaxNode};
 
 use crate::ast_node::AstNode;
 use crate::basic_definition_prefix::BasicDefinitionPrefix;
+use crate::empty_multiplicity_member::EmptyMultiplicityMember;
 
 /// The prefix every occurrence definition opens with.
 ///
@@ -28,8 +29,9 @@ use crate::basic_definition_prefix::BasicDefinitionPrefix;
 /// is the ordinary shape, not a defect: it is zero width, and every accessor below answers
 /// absence.
 ///
-/// Its slot children all have kinds of their own. The basic prefix has a view and is
-/// returned typed; the others have none yet, so they are returned raw until they do.
+/// Its slot children all have kinds of their own. The basic prefix and the empty
+/// multiplicity have views and are returned typed; the extension keywords have none yet,
+/// so they are returned raw until they do.
 /// `individual` is this node's own token.
 // node: OccurrenceDefinitionPrefix
 pub struct OccurrenceDefinitionPrefix(SyntaxNode);
@@ -54,6 +56,11 @@ impl OccurrenceDefinitionPrefix {
     /// The `BasicDefinitionPrefix`, `abstract` or `variation`, when one is written.
     ///
     /// Typed: which keyword it is belongs to that node, so ask it.
+    ///
+    /// The first direct child of its kind. First, not only: the production states at most
+    /// one of each, and `tests/sweep.rs` asserts the slots' order over every tree, which is
+    /// what makes taking the last an equivalent mutation. Searching descendants is
+    /// equivalent too, because the sweep asserts that nothing beneath a slot is a slot.
     pub fn basic_prefix(&self) -> Option<BasicDefinitionPrefix> {
         self.0.children().find_map(BasicDefinitionPrefix::cast)
     }
@@ -83,9 +90,14 @@ impl OccurrenceDefinitionPrefix {
     /// It spans no text. It is the element the abstract syntax says an individual
     /// definition owns (`empty_multiplicity_member`,
     /// `crates/sv2-syntax/src/parser/multiplicity.rs`), so it is returned as a node,
-    /// raw, because that kind has no view yet.
-    pub fn multiplicity(&self) -> Option<SyntaxNode> {
-        self.child(SyntaxKind::EmptyMultiplicityMember)
+    /// typed.
+    ///
+    /// The first direct child of its kind. First, not only: the production states at most
+    /// one of each, and `tests/sweep.rs` asserts the slots' order over every tree, which is
+    /// what makes taking the last an equivalent mutation. Searching descendants is
+    /// equivalent too, because the sweep asserts that nothing beneath a slot is a slot.
+    pub fn multiplicity(&self) -> Option<EmptyMultiplicityMember> {
+        self.0.children().find_map(EmptyMultiplicityMember::cast)
     }
 
     /// Each `DefinitionExtensionKeyword` written, a `#X` user-defined keyword, in source
@@ -103,13 +115,5 @@ impl OccurrenceDefinitionPrefix {
         self.0
             .children()
             .filter(|child| child.kind() == SyntaxKind::DefinitionExtensionKeyword)
-    }
-
-    /// The first direct child of `kind`. First, not only: the production states at most
-    /// one of each, and `tests/sweep.rs` asserts the slots' order over every tree, which is
-    /// what makes taking the last an equivalent mutation. Searching descendants is
-    /// equivalent too, because the sweep asserts that nothing beneath a slot is a slot.
-    fn child(&self, kind: SyntaxKind) -> Option<SyntaxNode> {
-        self.0.children().find(|child| child.kind() == kind)
     }
 }
