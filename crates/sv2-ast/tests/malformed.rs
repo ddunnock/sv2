@@ -15,7 +15,7 @@ use sv2_ast::{
     MetadataDefinition, NamespaceFeatureMember, NamespaceImport, NonFeatureMember,
     OccurrenceDefinitionPrefix, OwnedAnnotation, Package, PackageBody, PackageDeclaration,
     PackageMember, PortDefinition, QualifiedName, RelationshipBody, RootNamespace, Step,
-    Succession, UnaryOperatorExpression, UseCaseDefinition,
+    Succession, TextualRepresentation, UnaryOperatorExpression, UseCaseDefinition,
 };
 use sv2_syntax::{Language, SyntaxKind, SyntaxNode, SyntaxToken};
 
@@ -5372,6 +5372,57 @@ fn a_documentation_comment_without_its_body_reports_none_and_leaves_the_next_who
             .collect::<Vec<_>>(),
         [second],
         "one diagnostic, at the `doc` where the body was expected: {:?}",
+        parse.errors()
+    );
+}
+
+/// `textual-representation/language-missing.sysml`: `rep r language /* x */` with no
+/// language name, then `language "y" /* y */`. The header states what it pins and where
+/// the outcome comes from.
+#[test]
+fn a_textual_representation_without_its_language_reports_none_and_keeps_its_body() {
+    let source = include_str!("malformed/textual-representation/language-missing.sysml");
+    let parse = trees::parsed(source, Language::SysMl);
+    let root = parse.syntax();
+
+    // 1, 2a and 3. two textual representations: the first keeps its name and its body and
+    // has no language name, the second is whole.
+    let text = |token: Option<SyntaxToken>| token.map(|token| token.text().to_owned());
+    let read: Vec<[Option<String>; 3]> = root
+        .descendants()
+        .filter_map(TextualRepresentation::cast)
+        .map(|representation| {
+            [
+                representation
+                    .identification()
+                    .map(|identification| identification.syntax().text().to_string()),
+                text(representation.language()),
+                text(representation.body()),
+            ]
+        })
+        .collect();
+    assert_eq!(
+        read,
+        [
+            [Some("r".to_owned()), None, Some("/* x */".to_owned())],
+            [None, Some("\"y\"".to_owned()), Some("/* y */".to_owned())],
+        ],
+        "the first has no language name; the second is whole"
+    );
+
+    // 2b. reported, once, at the first body.
+    // Anchored on the code line: the header quotes `/* x */` too.
+    let body = source
+        .find("\trep r language /* x */")
+        .map(|at| at + "\trep r language ".len())
+        .unwrap_or_default();
+    assert_eq!(
+        error_ranges(&parse)
+            .iter()
+            .map(|range| usize::from(range.start()))
+            .collect::<Vec<_>>(),
+        [body],
+        "one diagnostic, at the body where the language name was expected: {:?}",
         parse.errors()
     );
 }

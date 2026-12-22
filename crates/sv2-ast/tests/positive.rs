@@ -6069,3 +6069,83 @@ fn the_documentation_of_comment_test_sysml_has_the_kerml_shape() {
         "two documentation comments, one with a locale"
     );
 }
+
+/// Every textual representation under `root`, in preorder: `rep`, the identification,
+/// `language`, the language name and the body, as text.
+fn textual_representations(root: &SyntaxNode) -> Vec<[Option<String>; 5]> {
+    let token = |token: Option<SyntaxToken>| token.map(|t| t.text().to_owned());
+    root.descendants()
+        .filter_map(sv2_ast::TextualRepresentation::cast)
+        .map(|representation| {
+            [
+                token(representation.rep_keyword()),
+                representation
+                    .identification()
+                    .map(|identification| identification.syntax().text().to_string()),
+                token(representation.language_keyword()),
+                token(representation.language()),
+                token(representation.body()),
+            ]
+        })
+        .collect()
+}
+
+/// One expected row of [`textual_representations`]: `name` is `None` when no `rep`
+/// header is written.
+fn representation_row(name: Option<&str>, language: &str, body: &str) -> [Option<String>; 5] {
+    [
+        name.map(|_| "rep".to_owned()),
+        name.map(str::to_owned),
+        Some("language".to_owned()),
+        Some(language.to_owned()),
+        Some(body.to_owned()),
+    ]
+}
+
+/// The body both corpus files write for `setX`, with its tab-and-space continuation.
+const SET_X_BODY: &str = "/* c.x = newX;\n\t         * WriteLine(\"Set new x\");\n\t         */";
+
+/// `TextualRepresentation.kerml` writes one representation with a `rep` header and one
+/// without:
+///
+/// ```text
+///   line 7:   rep inOCL language "ocl"   /* self.x > 0.0 */   (next line)
+///   line 13:  language "alf"             /* c.x = newX; ... */ (lines 14-16)
+/// ```
+///
+/// `TextualRepresentation = ( 'rep' Identification )? 'language' STRING_VALUE
+/// REGULAR_COMMENT` (`KerML` 8.2.3.3.3): the first names `inOCL`, the second has neither
+/// `rep` nor an identification, and the body may span lines.
+#[test]
+fn the_representations_of_textual_representation_kerml_answer_with_and_without_rep() {
+    let root = tree_of("vendor/corpus/kerml/src/examples/Simple Tests/TextualRepresentation.kerml");
+    assert_eq!(
+        textual_representations(&root),
+        [
+            representation_row(Some("inOCL"), "\"ocl\"", "/* self.x > 0.0 */"),
+            representation_row(None, "\"alf\"", SET_X_BODY),
+        ],
+        "two textual representations"
+    );
+}
+
+/// `TextualRepresentationTest.sysml` writes the same two in `SysML` (8.2.2.4.3), the first
+/// in an assert constraint, the second in an action definition, and the tree is the same:
+///
+/// ```text
+///   line 7:   rep inOCL language "ocl"   /* self.x > 0.0 */   (next line)
+///   line 16:  language "alf"             /* c.x = newX; ... */ (lines 17-19)
+/// ```
+#[test]
+fn the_representations_of_textual_representation_test_sysml_have_the_kerml_shape() {
+    let root =
+        tree_of("vendor/corpus/sysml/src/examples/Simple Tests/TextualRepresentationTest.sysml");
+    assert_eq!(
+        textual_representations(&root),
+        [
+            representation_row(Some("inOCL"), "\"ocl\"", "/* self.x > 0.0 */"),
+            representation_row(None, "\"alf\"", SET_X_BODY),
+        ],
+        "two textual representations"
+    );
+}
