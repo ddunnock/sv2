@@ -1942,7 +1942,7 @@ fn the_definitions_of_cart_sample_declare_their_names_and_own_their_nested_defin
             (
                 definition
                     .declaration()
-                    .map(|declaration| declaration.text().to_string())
+                    .map(|declaration| declaration.syntax().text().to_string())
                     .unwrap_or_default(),
                 owned,
             )
@@ -1996,7 +1996,7 @@ fn the_part_definitions_of_individuals_and_roles_read_their_keywords_prefix_and_
                 part.prefix().is_some_and(|prefix| prefix.is_individual()),
                 part.definition()
                     .and_then(|definition| definition.declaration())
-                    .map(|declaration| declaration.text().to_string()),
+                    .map(|declaration| declaration.syntax().text().to_string()),
             )
         })
         .collect();
@@ -2060,7 +2060,7 @@ fn the_attribute_definitions_of_variation_definitions_read_their_keywords_prefix
                 attribute
                     .definition()
                     .and_then(|definition| definition.declaration())
-                    .map(|declaration| declaration.text().to_string()),
+                    .map(|declaration| declaration.syntax().text().to_string()),
             )
         })
         .collect();
@@ -2107,7 +2107,7 @@ fn occurrence_definitions_of(relative: &str) -> Vec<OccurrenceDefinitionRead> {
                 occurrence
                     .definition()
                     .and_then(|definition| definition.declaration())
-                    .map(|declaration| declaration.text().to_string()),
+                    .map(|declaration| declaration.syntax().text().to_string()),
             )
         })
         .collect()
@@ -2192,7 +2192,7 @@ fn the_item_definitions_of_item_test_read_their_keywords_prefix_and_definition()
                     .map(|basic| basic.syntax().text().to_string()),
                 item.definition()
                     .and_then(|definition| definition.declaration())
-                    .map(|declaration| declaration.text().to_string()),
+                    .map(|declaration| declaration.syntax().text().to_string()),
             )
         })
         .collect();
@@ -2249,7 +2249,7 @@ fn the_connection_definitions_of_connection_test_read_their_keywords_prefix_and_
                 connection
                     .definition()
                     .and_then(|definition| definition.declaration())
-                    .map(|declaration| declaration.text().to_string()),
+                    .map(|declaration| declaration.syntax().text().to_string()),
             )
         })
         .collect();
@@ -2285,7 +2285,7 @@ fn flow_definitions_of(relative: &str) -> Vec<SimpleDefinitionRead> {
                     .map(|basic| basic.syntax().text().to_string()),
                 flow.definition()
                     .and_then(|definition| definition.declaration())
-                    .map(|declaration| declaration.text().to_string()),
+                    .map(|declaration| declaration.syntax().text().to_string()),
             )
         })
         .collect()
@@ -2368,7 +2368,7 @@ fn the_allocation_definitions_of_allocation_test_read_their_keywords_prefix_and_
                 allocation
                     .definition()
                     .and_then(|definition| definition.declaration())
-                    .map(|declaration| declaration.text().to_string()),
+                    .map(|declaration| declaration.syntax().text().to_string()),
             )
         })
         .collect();
@@ -2426,7 +2426,7 @@ fn the_rendering_definition_of_view_test_reads_its_keywords_prefix_and_definitio
                 rendering
                     .definition()
                     .and_then(|definition| definition.declaration())
-                    .map(|declaration| declaration.text().to_string()),
+                    .map(|declaration| declaration.syntax().text().to_string()),
             )
         })
         .collect();
@@ -2468,7 +2468,7 @@ fn port_definitions_of(relative: &str) -> Vec<PortDefinitionRead> {
                     .unwrap_or_default(),
                 port.definition()
                     .and_then(|definition| definition.declaration())
-                    .map(|declaration| declaration.text().to_string()),
+                    .map(|declaration| declaration.syntax().text().to_string()),
             )
         })
         .collect()
@@ -2537,7 +2537,7 @@ fn conjugates_of(relative: &str) -> Vec<(Option<String>, bool, bool)> {
                     .find_map(sv2_ast::PortDefinition::cast)
                     .and_then(|port| port.definition())
                     .and_then(|definition| definition.declaration())
-                    .map(|declaration| declaration.text().to_string()),
+                    .map(|declaration| declaration.syntax().text().to_string()),
                 conjugate.syntax().text_range().is_empty(),
                 conjugate.conjugation().is_some_and(|conjugation| {
                     conjugation.kind() == SyntaxKind::PortConjugation
@@ -2595,7 +2595,7 @@ fn conjugate_members_in(root: &SyntaxNode) -> Vec<(Option<String>, bool, bool)> 
             (
                 port.definition()
                     .and_then(|definition| definition.declaration())
-                    .map(|declaration| declaration.text().to_string()),
+                    .map(|declaration| declaration.syntax().text().to_string()),
                 member.as_ref().map(|member| member.syntax().clone()) == port.syntax().last_child(),
                 member.is_some_and(|member| member.conjugated_port_definition().is_some()),
             )
@@ -2961,7 +2961,7 @@ fn individual_definitions_in(root: &SyntaxNode) -> Vec<IndividualDefinitionRead>
                 individual
                     .definition()
                     .and_then(|definition| definition.declaration())
-                    .map(|declaration| declaration.text().to_string()),
+                    .map(|declaration| declaration.syntax().text().to_string()),
                 individual.multiplicity().is_some(),
             )
         })
@@ -3112,7 +3112,7 @@ fn an_individual_definition_does_not_claim_the_slots_of_one_in_its_body() {
                 individual
                     .definition()
                     .and_then(|definition| definition.declaration())
-                    .map(|declaration| declaration.text().to_string()),
+                    .map(|declaration| declaration.syntax().text().to_string()),
                 individual
                     .basic_prefix()
                     .map(|basic| basic.syntax().text().to_string()),
@@ -3195,7 +3195,7 @@ fn the_requirement_definitions_of_requirement_test_read_their_keywords_declarati
                     .map(|token| token.text().to_owned()),
                 requirement
                     .declaration()
-                    .map(|declaration| declaration.text().to_string()),
+                    .map(|declaration| declaration.syntax().text().to_string()),
                 requirement.body().as_ref().and_then(opening),
             )
         })
@@ -3248,7 +3248,7 @@ fn the_concern_definition_of_view_test_reads_its_keywords_declaration_and_body()
                 concern.def_keyword().map(|token| token.text().to_owned()),
                 concern
                     .declaration()
-                    .map(|declaration| declaration.text().to_string()),
+                    .map(|declaration| declaration.syntax().text().to_string()),
                 concern.body().as_ref().and_then(opening),
             )
         })
@@ -3291,7 +3291,7 @@ fn the_view_definition_of_view_test_reads_its_keywords_declaration_and_body() {
                 view.view_keyword().map(|token| token.text().to_owned()),
                 view.def_keyword().map(|token| token.text().to_owned()),
                 view.declaration()
-                    .map(|declaration| declaration.text().to_string()),
+                    .map(|declaration| declaration.syntax().text().to_string()),
                 view.body().as_ref().and_then(opening),
             )
         })
@@ -3337,7 +3337,7 @@ fn the_viewpoint_definition_of_view_test_reads_its_keywords_declaration_and_body
                 viewpoint.def_keyword().map(|token| token.text().to_owned()),
                 viewpoint
                     .declaration()
-                    .map(|declaration| declaration.text().to_string()),
+                    .map(|declaration| declaration.syntax().text().to_string()),
                 viewpoint.body().as_ref().and_then(opening),
             )
         })
@@ -3391,7 +3391,7 @@ fn the_constraint_definitions_of_constraint_test_read_their_keywords_declaration
                     .map(|token| token.text().to_owned()),
                 constraint
                     .declaration()
-                    .map(|declaration| declaration.text().to_string()),
+                    .map(|declaration| declaration.syntax().text().to_string()),
                 constraint.body().as_ref().and_then(opening),
             )
         })
@@ -3444,7 +3444,7 @@ fn calculation_definitions_of(relative: &str) -> Vec<CalculationDefinitionRead> 
                     .and_then(|prefix| prefix.basic_prefix())
                     .map(|basic| basic.syntax().text().to_string()),
                 calc.declaration()
-                    .map(|declaration| declaration.text().to_string()),
+                    .map(|declaration| declaration.syntax().text().to_string()),
                 calc.body().as_ref().and_then(opening),
             )
         })
@@ -3524,7 +3524,7 @@ fn action_definitions_of(relative: &str) -> Vec<ActionDefinitionRead> {
                     .is_some_and(sv2_ast::OccurrenceDefinitionPrefix::is_individual),
                 action
                     .declaration()
-                    .map(|declaration| declaration.text().to_string()),
+                    .map(|declaration| declaration.syntax().text().to_string()),
                 action.body().as_ref().and_then(opening),
             )
         })
@@ -3609,7 +3609,7 @@ fn analysis_case_definitions_of(relative: &str) -> Vec<ActionDefinitionRead> {
                     .is_some_and(sv2_ast::OccurrenceDefinitionPrefix::is_individual),
                 analysis
                     .declaration()
-                    .map(|declaration| declaration.text().to_string()),
+                    .map(|declaration| declaration.syntax().text().to_string()),
                 analysis.body().as_ref().and_then(opening),
             )
         })
@@ -3699,7 +3699,7 @@ fn verification_case_definitions_of(relative: &str) -> Vec<ActionDefinitionRead>
                     .is_some_and(sv2_ast::OccurrenceDefinitionPrefix::is_individual),
                 verification
                     .declaration()
-                    .map(|declaration| declaration.text().to_string()),
+                    .map(|declaration| declaration.syntax().text().to_string()),
                 verification.body().as_ref().and_then(opening),
             )
         })
@@ -3780,7 +3780,7 @@ fn use_case_definitions_of(relative: &str) -> Vec<UseCaseDefinitionRead> {
                 token(use_case.def_keyword()),
                 use_case
                     .declaration()
-                    .map(|declaration| declaration.text().to_string()),
+                    .map(|declaration| declaration.syntax().text().to_string()),
                 use_case.body().as_ref().and_then(opening),
             )
         })
@@ -3867,7 +3867,7 @@ fn enumeration_definitions_in(root: &SyntaxNode) -> Vec<EnumerationDefinitionRea
                 token(enumeration.def_keyword()),
                 enumeration
                     .declaration()
-                    .map(|declaration| declaration.text().to_string()),
+                    .map(|declaration| declaration.syntax().text().to_string()),
                 enumeration.body().as_ref().and_then(opening),
             )
         })
@@ -4165,7 +4165,7 @@ fn state_definitions_of(relative: &str) -> Vec<StateDefinitionRead> {
                 token(state.def_keyword()),
                 state
                     .declaration()
-                    .map(|declaration| declaration.text().to_string()),
+                    .map(|declaration| declaration.syntax().text().to_string()),
                 state.body().as_ref().and_then(opening),
             )
         })
@@ -4246,7 +4246,7 @@ fn the_interface_definitions_of_interface_test_read_their_keywords_declaration_a
                 interface.def_keyword().map(|token| token.text().to_owned()),
                 interface
                     .declaration()
-                    .map(|declaration| declaration.text().to_string()),
+                    .map(|declaration| declaration.syntax().text().to_string()),
                 interface.body().as_ref().and_then(opening),
             )
         })
@@ -4300,7 +4300,7 @@ fn metadata_definitions_in(root: &SyntaxNode) -> Vec<MetadataDefinitionRead> {
                 definition
                     .as_ref()
                     .and_then(sv2_ast::Definition::declaration)
-                    .map(|declaration| declaration.text().to_string()),
+                    .map(|declaration| declaration.syntax().text().to_string()),
                 definition
                     .as_ref()
                     .and_then(sv2_ast::Definition::body)
@@ -4494,7 +4494,7 @@ fn extended_definitions_in(root: &SyntaxNode) -> Vec<ExtendedDefinitionRead> {
                 definition
                     .as_ref()
                     .and_then(sv2_ast::Definition::declaration)
-                    .map(|declaration| declaration.text().to_string()),
+                    .map(|declaration| declaration.syntax().text().to_string()),
                 definition
                     .as_ref()
                     .and_then(sv2_ast::Definition::body)
@@ -6237,7 +6237,7 @@ fn empty_multiplicity_members(root: &SyntaxNode) -> Vec<(Option<SyntaxKind>, Opt
             let declaration = definition
                 .and_then(|definition| definition.children().find_map(sv2_ast::Definition::cast))
                 .and_then(|definition| definition.declaration())
-                .map(|declaration| declaration.text().to_string());
+                .map(|declaration| declaration.syntax().text().to_string());
             (holder.map(|holder| holder.kind()), declaration)
         })
         .collect()
@@ -6324,5 +6324,58 @@ fn the_empty_multiplicities_of_the_verification_case_example_are_its_individual_
     assert!(
         every_member_holds_an_empty_multiplicity(&root),
         "each membership holds its one empty multiplicity (`EmptyMultiplicity = {{ }}`)"
+    );
+}
+
+/// `Generalization Example.sysml` declares six part definitions, three of them with a
+/// specialization, in both spellings and once across two lines:
+///
+/// ```text
+///   line  3:  abstract part def Vehicle;
+///   line  5:  part def HumanDrivenVehicle specializes Vehicle {
+///   line  9:  part def PoweredVehicle :> Vehicle {
+///   line 13:  part def HumanDrivenPoweredVehicle :>
+///   line 14:          HumanDrivenVehicle, PoweredVehicle;
+///   line 16:  part def Engine;
+///   line 17:  part def Person;
+/// ```
+///
+/// `DefinitionDeclaration = Identification SubclassificationPart?` (`SysML` 8.2.2.6.1),
+/// `SubclassificationPart = SPECIALIZES OwnedSubclassification ( ',' OwnedSubclassification
+/// )*` (8.2.2.6.5) and `SPECIALIZES = ':>' | 'specializes'` (`KerML` 8.2.2.7). The part
+/// runs from its SPECIALIZES to its last name, the line break included.
+#[test]
+fn the_declarations_of_generalization_example_answer_name_and_specialization() {
+    let root =
+        tree_of("vendor/corpus/sysml/src/training/03. Generalization/Generalization Example.sysml");
+    let read: Vec<(Option<String>, Option<String>)> = root
+        .descendants()
+        .filter_map(sv2_ast::DefinitionDeclaration::cast)
+        .map(|declaration| {
+            (
+                declaration
+                    .identification()
+                    .map(|identification| identification.syntax().text().to_string()),
+                declaration
+                    .subclassification_part()
+                    .map(|part| part.text().to_string()),
+            )
+        })
+        .collect();
+    let row = |name: &str, part: Option<&str>| (Some(name.to_owned()), part.map(str::to_owned));
+    assert_eq!(
+        read,
+        [
+            row("Vehicle", None),
+            row("HumanDrivenVehicle", Some("specializes Vehicle")),
+            row("PoweredVehicle", Some(":> Vehicle")),
+            row(
+                "HumanDrivenPoweredVehicle",
+                Some(":> \n\t\tHumanDrivenVehicle, PoweredVehicle")
+            ),
+            row("Engine", None),
+            row("Person", None),
+        ],
+        "six declarations, three specializing"
     );
 }

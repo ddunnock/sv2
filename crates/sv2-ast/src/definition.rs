@@ -5,6 +5,7 @@
 use sv2_syntax::{SyntaxKind, SyntaxNode};
 
 use crate::ast_node::AstNode;
+use crate::definition_declaration::DefinitionDeclaration;
 
 /// The declaration and body of a definition.
 ///
@@ -20,8 +21,8 @@ use crate::ast_node::AstNode;
 /// their own, with no `Definition` around them.
 ///
 /// The node holds exactly its two children, in that order, and no token of its own but
-/// trivia. Both
-/// have kinds of their own and no view yet, so they are returned raw until they do.
+/// trivia. The declaration has a view and is returned typed; the body has a kind of its own
+/// and no view yet, so it is returned raw until it does.
 // node: Definition
 pub struct Definition(SyntaxNode);
 
@@ -44,10 +45,11 @@ impl AstNode for Definition {
 impl Definition {
     /// The `DefinitionDeclaration`: the identification and the specializations.
     ///
-    /// A raw `SyntaxNode` of kind `DefinitionDeclaration`, because that kind has no view
-    /// yet.
-    pub fn declaration(&self) -> Option<SyntaxNode> {
+    /// Typed: its identification and its subclassification part belong to that node, so
+    /// ask it.
+    pub fn declaration(&self) -> Option<DefinitionDeclaration> {
         self.child(SyntaxKind::DefinitionDeclaration)
+            .and_then(DefinitionDeclaration::cast)
     }
 
     /// The `DefinitionBody`: `;`, or `{` the definition's members `}`.

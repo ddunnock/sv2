@@ -12,13 +12,13 @@ use sv2_ast::{
     AliasMember, AstNode, BasicDefinitionPrefix, BinaryOperatorExpression, BindingConnector,
     ClassificationExpression, Comment, ConditionalBinaryOperatorExpression, ConditionalExpression,
     ConjugatedPortDefinition, ConjugatedPortDefinitionMember, Connector, Definition,
-    DefinitionPrefix, Dependency, Documentation, ElementFilterMember, EmptyMultiplicityMember,
-    EnumerationDefinition, ExtendedDefinition, ExtentExpression, Feature, FilterPackage,
-    Identification, Import, ImportDeclaration, LibraryPackage, MemberPrefix, MembershipImport,
-    MetaclassificationExpression, MetadataDefinition, NamespaceFeatureMember, NamespaceImport,
-    NonFeatureMember, OccurrenceDefinitionPrefix, OwnedAnnotation, Package, PackageBody,
-    PackageDeclaration, PackageMember, QualifiedName, RelationshipBody, RootNamespace, Step,
-    Succession, TextualRepresentation, UnaryOperatorExpression, UseCaseDefinition,
+    DefinitionDeclaration, DefinitionPrefix, Dependency, Documentation, ElementFilterMember,
+    EmptyMultiplicityMember, EnumerationDefinition, ExtendedDefinition, ExtentExpression, Feature,
+    FilterPackage, Identification, Import, ImportDeclaration, LibraryPackage, MemberPrefix,
+    MembershipImport, MetaclassificationExpression, MetadataDefinition, NamespaceFeatureMember,
+    NamespaceImport, NonFeatureMember, OccurrenceDefinitionPrefix, OwnedAnnotation, Package,
+    PackageBody, PackageDeclaration, PackageMember, QualifiedName, RelationshipBody, RootNamespace,
+    Step, Succession, TextualRepresentation, UnaryOperatorExpression, UseCaseDefinition,
     VisibilityIndicator,
 };
 use sv2_syntax::{SyntaxElement, SyntaxKind, SyntaxNode, SyntaxToken};
@@ -2421,8 +2421,99 @@ fn assert_definition_prefix_shape(node: &SyntaxNode) {
     );
 }
 
-/// What `Definition` must satisfy at every node, whatever the tree. Both children are raw
-/// (`DefinitionDeclaration` and `DefinitionBody` have no views yet).
+/// What `DefinitionDeclaration` must satisfy at every node, whatever the tree (`SysML`
+/// 8.2.2.6.1). The identification is typed; the subclassification part is raw, having no
+/// view.
+fn assert_definition_declaration_accessor(node: &SyntaxNode) {
+    let cast = DefinitionDeclaration::cast(node.clone());
+    assert_eq!(
+        cast.is_some(),
+        node.kind() == SyntaxKind::DefinitionDeclaration,
+        "DefinitionDeclaration::cast disagreed with node.kind() at {:?} {:?}",
+        node.kind(),
+        node.text_range()
+    );
+    let Some(declaration) = cast else {
+        return;
+    };
+
+    // (a) round trip.
+    assert_eq!(
+        declaration.syntax(),
+        node,
+        "DefinitionDeclaration::syntax did not return the node it was cast from, at {:?}",
+        node.text_range()
+    );
+
+    // (b) the shape.
+    let (identification, part) = definition_declaration_slots(node);
+
+    // (c) the differential, and (d) idempotent.
+    let read = || {
+        (
+            declaration
+                .identification()
+                .map(|identification| identification.syntax().clone()),
+            declaration.subclassification_part(),
+        )
+    };
+    assert_eq!(
+        read(),
+        (identification, part),
+        "a DefinitionDeclaration accessor disagrees with the node's children, at {:?}",
+        node.text_range()
+    );
+    assert_eq!(
+        read(),
+        read(),
+        "a DefinitionDeclaration accessor disagreed with itself between two calls"
+    );
+}
+
+/// A definition declaration's two slots, asserting the shape: `Identification
+/// SubclassificationPart?` (`SysML` 8.2.2.6.1), the identification always built, and no
+/// token of the node's own but trivia. That shape makes taking the last of a kind an
+/// equivalent mutation of either accessor.
+fn definition_declaration_slots(node: &SyntaxNode) -> (Option<SyntaxNode>, Option<SyntaxNode>) {
+    let elements: Vec<SyntaxElement> = node
+        .children_with_tokens()
+        .filter(|element| !sv2_syntax::is_trivia(element.kind()))
+        .collect();
+    let kinds: Vec<SyntaxKind> = elements.iter().map(SyntaxElement::kind).collect();
+    assert!(
+        matches!(
+            kinds.as_slice(),
+            [SyntaxKind::Identification]
+                | [
+                    SyntaxKind::Identification,
+                    SyntaxKind::SubclassificationPart
+                ]
+        ),
+        "a definition declaration is an identification and an optional subclassification \
+         part, at {:?}: {kinds:?}",
+        node.text_range()
+    );
+    // The identification holds tokens only, an optional `<` NAME `>` and an optional NAME
+    // (8.2.2.2), so nothing beneath it is a slot. This is what makes either accessor
+    // reading descendants an equivalent mutation. Only the identification is scanned.
+    let identification = elements
+        .first()
+        .and_then(|element| element.as_node().cloned());
+    assert!(
+        identification
+            .as_ref()
+            .is_some_and(|identification| identification.children().next().is_none()),
+        "a definition declaration's identification holds a node, at {:?}",
+        node.text_range()
+    );
+    let part = elements
+        .get(1)
+        .and_then(|element| element.as_node().cloned());
+    (identification, part)
+}
+
+/// What `Definition` must satisfy at every node, whatever the tree. The declaration is
+/// typed; the body is raw (`DefinitionBody` has no view yet).
 fn assert_definition_accessor(node: &SyntaxNode) {
     let is_definition = node.kind() == SyntaxKind::Definition;
     let cast = Definition::cast(node.clone());
@@ -2445,7 +2536,34 @@ fn assert_definition_accessor(node: &SyntaxNode) {
         node.text_range()
     );
 
-    // (b) `DefinitionDeclaration DefinitionBody` (`SysML` 8.2.2.6.1), both always built
+    // (b) the shape.
+    let kids = definition_children(node);
+
+    // (c) the differential, and (d) idempotent.
+    let read = || {
+        (
+            definition
+                .declaration()
+                .map(|declaration| declaration.syntax().clone()),
+            definition.body(),
+        )
+    };
+    assert_eq!(
+        read(),
+        (kids.first().cloned(), kids.get(1).cloned()),
+        "declaration() or body() is not this node's child, at {:?}",
+        node.text_range()
+    );
+    assert_eq!(
+        read(),
+        read(),
+        "declaration() or body() disagreed with itself between two calls on the same node"
+    );
+}
+
+/// A definition's two children, asserting the shape `Definition` relies on.
+fn definition_children(node: &SyntaxNode) -> Vec<SyntaxNode> {
+    // `DefinitionDeclaration DefinitionBody` (`SysML` 8.2.2.6.1), both always built
     // (`definition`, `crates/sv2-syntax/src/parser/definition.rs`), in that order, and no
     // token of the node's own but trivia.
     let kids: Vec<SyntaxNode> = node.children().collect();
@@ -2482,21 +2600,7 @@ fn assert_definition_accessor(node: &SyntaxNode) {
         "a declaration or body inside a definition's declaration, at {:?}",
         node.text_range()
     );
-
-    // (c) the differential.
-    assert_eq!(
-        (definition.declaration(), definition.body()),
-        (kids.first().cloned(), kids.get(1).cloned()),
-        "declaration() or body() is not this node's child, at {:?}",
-        node.text_range()
-    );
-
-    // (d) idempotent.
-    assert_eq!(
-        (definition.declaration(), definition.body()),
-        (definition.declaration(), definition.body()),
-        "a Definition accessor disagreed with itself between two calls"
-    );
+    kids
 }
 
 /// What `PartDefinition` must satisfy at every node, whatever the tree.
@@ -3661,7 +3765,8 @@ fn assert_use_case_definition_accessor(node: &SyntaxNode) {
             view.use_keyword(),
             view.case_keyword(),
             view.def_keyword(),
-            view.declaration(),
+            view.declaration()
+                .map(|declaration| declaration.syntax().clone()),
             view.body(),
         ),
         (
@@ -3798,8 +3903,8 @@ fn assert_use_case_definition_slots(
 /// Written out rather than through [`assert_simple_definition`]: `EnumerationDefinition =
 /// DefinitionExtensionKeyword* 'enum' 'def' DefinitionDeclaration EnumerationBody` (`SysML`
 /// 8.2.2.8) has no prefix node, its extension keywords being its own children, as many as
-/// are written. Those, the declaration and the body are raw; the keywords are the node's
-/// own tokens.
+/// are written. Those and the body are raw, the declaration is typed, and the keywords are
+/// the node's own tokens.
 fn assert_enumeration_definition_accessor(node: &SyntaxNode) {
     let view = EnumerationDefinition::cast(node.clone());
     assert_eq!(
@@ -3828,7 +3933,8 @@ fn assert_enumeration_definition_accessor(node: &SyntaxNode) {
             view.extension_keywords().collect::<Vec<_>>(),
             view.enum_keyword(),
             view.def_keyword(),
-            view.declaration(),
+            view.declaration()
+                .map(|declaration| declaration.syntax().clone()),
             view.body(),
         ),
         (
@@ -5782,6 +5888,7 @@ fn assert_definition_layer_accessors(node: &SyntaxNode) {
     assert_basic_definition_prefix_accessor(node);
     assert_empty_multiplicity_member_accessor(node);
     assert_definition_accessor(node);
+    assert_definition_declaration_accessor(node);
     assert_part_definition_accessor(node);
     assert_attribute_definition_accessor(node);
     assert_occurrence_definition_accessor(node);

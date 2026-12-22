@@ -9,12 +9,12 @@ use sv2_ast::{
     AliasMember, AstNode, AttributeDefinition, BasicDefinitionPrefix, BinaryOperatorExpression,
     BindingConnector, ClassificationExpression, Comment, ConditionalBinaryOperatorExpression,
     ConditionalExpression, ConjugatedPortDefinition, ConjugatedPortDefinitionMember, Connector,
-    Definition, DefinitionPrefix, Dependency, Documentation, ElementFilterMember,
-    EmptyMultiplicityMember, EnumerationDefinition, ExtendedDefinition, ExtentExpression, Feature,
-    FilterPackage, Identification, Import, LibraryPackage, MemberPrefix, MembershipImport,
-    MetaclassificationExpression, MetadataDefinition, NamespaceFeatureMember, NamespaceImport,
-    NonFeatureMember, OccurrenceDefinitionPrefix, OwnedAnnotation, Package, PackageBody,
-    PackageDeclaration, PackageMember, PartDefinition, PortDefinition, QualifiedName,
+    Definition, DefinitionDeclaration, DefinitionPrefix, Dependency, Documentation,
+    ElementFilterMember, EmptyMultiplicityMember, EnumerationDefinition, ExtendedDefinition,
+    ExtentExpression, Feature, FilterPackage, Identification, Import, LibraryPackage, MemberPrefix,
+    MembershipImport, MetaclassificationExpression, MetadataDefinition, NamespaceFeatureMember,
+    NamespaceImport, NonFeatureMember, OccurrenceDefinitionPrefix, OwnedAnnotation, Package,
+    PackageBody, PackageDeclaration, PackageMember, PartDefinition, PortDefinition, QualifiedName,
     RelationshipBody, RootNamespace, Step, Succession, TextualRepresentation,
     UnaryOperatorExpression, UseCaseDefinition,
 };
@@ -2164,7 +2164,9 @@ fn a_definition_with_no_body_keeps_an_empty_one_and_the_next_member_survives() {
     // 3. the neighbours still answer.
     let read = |definition: &Definition| {
         (
-            definition.declaration().map(|d| d.text().to_string()),
+            definition
+                .declaration()
+                .map(|d| d.syntax().text().to_string()),
             definition.body().map(|b| b.text().to_string()),
         )
     };
@@ -2747,7 +2749,7 @@ fn enclosing_port_declaration(node: &SyntaxNode) -> Option<String> {
         .find_map(PortDefinition::cast)
         .and_then(|port| port.definition())
         .and_then(|definition| definition.declaration())
-        .map(|declaration| declaration.text().to_string())
+        .map(|declaration| declaration.syntax().text().to_string())
 }
 
 /// `conjugated-port-definition/body-unclosed.sysml`: `port def A {`, then `port def B;`,
@@ -2818,7 +2820,7 @@ fn an_unclosed_port_body_leaves_two_conjugates_at_one_offset_each_its_own() {
 fn port_declared(port: &PortDefinition) -> Option<String> {
     port.definition()
         .and_then(|definition| definition.declaration())
-        .map(|declaration| declaration.text().to_string())
+        .map(|declaration| declaration.syntax().text().to_string())
 }
 
 /// Part 3 of the `def-written-twice` member case: the Error that recovery leaves after
@@ -3796,7 +3798,7 @@ fn individual_summary(individual: &sv2_ast::IndividualDefinition) -> IndividualS
         definition
             .as_ref()
             .and_then(Definition::declaration)
-            .map(|declaration| declaration.text().to_string())
+            .map(|declaration| declaration.syntax().text().to_string())
             .unwrap_or_default(),
         definition
             .as_ref()
@@ -3998,7 +4000,12 @@ fn use_case_definitions(root: &SyntaxNode) -> Vec<UseCaseSummary> {
                 token(use_case.use_keyword()),
                 token(use_case.case_keyword()),
                 token(use_case.def_keyword()),
-                text(use_case.declaration()).unwrap_or_default(),
+                text(
+                    use_case
+                        .declaration()
+                        .map(|declaration| declaration.syntax().clone()),
+                )
+                .unwrap_or_default(),
                 text(use_case.body()).unwrap_or_default(),
             )
         })
@@ -4205,7 +4212,12 @@ fn enumeration_definitions(root: &SyntaxNode) -> Vec<EnumerationSummary> {
                     .collect(),
                 token(enumeration.enum_keyword()),
                 token(enumeration.def_keyword()),
-                text(enumeration.declaration()).unwrap_or_default(),
+                text(
+                    enumeration
+                        .declaration()
+                        .map(|declaration| declaration.syntax().clone()),
+                )
+                .unwrap_or_default(),
                 text(enumeration.body()).unwrap_or_default(),
             )
         })
@@ -4520,7 +4532,13 @@ fn metadata_definitions(root: &SyntaxNode) -> Vec<MetadataSummary> {
                     .collect(),
                 token(metadata.metadata_keyword()),
                 token(metadata.def_keyword()),
-                text(definition.as_ref().and_then(Definition::declaration)).unwrap_or_default(),
+                text(
+                    definition
+                        .as_ref()
+                        .and_then(Definition::declaration)
+                        .map(|declaration| declaration.syntax().clone()),
+                )
+                .unwrap_or_default(),
                 text(definition.as_ref().and_then(Definition::body)).unwrap_or_default(),
             )
         })
@@ -4709,7 +4727,13 @@ fn extended_definitions(root: &SyntaxNode) -> Vec<ExtendedSummary> {
                     .map(|keyword| keyword.text().to_string())
                     .collect(),
                 extended.def_keyword().map(|token| token.text().to_owned()),
-                text(definition.as_ref().and_then(Definition::declaration)).unwrap_or_default(),
+                text(
+                    definition
+                        .as_ref()
+                        .and_then(Definition::declaration)
+                        .map(|declaration| declaration.syntax().clone()),
+                )
+                .unwrap_or_default(),
                 text(definition.as_ref().and_then(Definition::body)).unwrap_or_default(),
             )
         })
@@ -5475,7 +5499,7 @@ fn a_definition_written_with_both_basic_prefixes_keeps_only_the_second() {
                 definition
                     .definition()
                     .and_then(|definition| definition.declaration())
-                    .map(|declaration| declaration.text().to_string()),
+                    .map(|declaration| declaration.syntax().text().to_string()),
             ]
         })
         .collect();
@@ -5524,7 +5548,7 @@ fn individual_part_definitions(root: &SyntaxNode) -> Vec<(bool, bool, Option<Str
                 definition
                     .definition()
                     .and_then(|definition| definition.declaration())
-                    .map(|declaration| declaration.text().to_string()),
+                    .map(|declaration| declaration.syntax().text().to_string()),
             )
         })
         .collect()
@@ -5582,6 +5606,56 @@ fn a_doubled_individual_brings_no_second_empty_multiplicity() {
             .collect::<Vec<_>>(),
         [first],
         "one diagnostic, at the `individual` no member begins at: {:?}",
+        parse.errors()
+    );
+}
+
+/// `definition-declaration/specializes-missing.sysml`: `part def A Vehicle;`, then
+/// `part def B :> C;`. The header states what it pins and where the outcome comes from.
+#[test]
+fn a_supertype_without_specializes_is_no_subclassification_part() {
+    let source = include_str!("malformed/definition-declaration/specializes-missing.sysml");
+    let parse = trees::parsed(source, Language::SysMl);
+    let root = parse.syntax();
+
+    // 1, 2a and 3. two declarations: the first names `A` and specializes nothing; the
+    // second is whole.
+    let read: Vec<[Option<String>; 2]> = root
+        .descendants()
+        .filter_map(DefinitionDeclaration::cast)
+        .map(|declaration| {
+            [
+                declaration
+                    .identification()
+                    .map(|identification| identification.syntax().text().to_string()),
+                declaration
+                    .subclassification_part()
+                    .map(|part| part.text().to_string()),
+            ]
+        })
+        .collect();
+    assert_eq!(
+        read,
+        [
+            [Some("A".to_owned()), None],
+            [Some("B".to_owned()), Some(":> C".to_owned())],
+        ],
+        "the first specializes nothing; the second is whole"
+    );
+
+    // 2b. reported, once, at `Vehicle`.
+    // Anchored on the code line: the header quotes `A Vehicle;` too.
+    let vehicle = source
+        .find("\tpart def A Vehicle;")
+        .map(|at| at + "\tpart def A ".len())
+        .unwrap_or_default();
+    assert_eq!(
+        error_ranges(&parse)
+            .iter()
+            .map(|range| usize::from(range.start()))
+            .collect::<Vec<_>>(),
+        [vehicle],
+        "one diagnostic, at the supertype written without `:>`: {:?}",
         parse.errors()
     );
 }
