@@ -6,15 +6,15 @@ mod simple_definitions;
 mod trees;
 
 use sv2_ast::{
-    AliasMember, AstNode, AttributeDefinition, BinaryOperatorExpression, ClassificationExpression,
-    ConditionalBinaryOperatorExpression, ConditionalExpression, ConjugatedPortDefinition,
-    ConjugatedPortDefinitionMember, Connector, Definition, DefinitionPrefix, Dependency,
-    ElementFilterMember, EnumerationDefinition, ExtendedDefinition, ExtentExpression, Feature,
-    FilterPackage, Identification, Import, LibraryPackage, MemberPrefix, MembershipImport,
-    MetaclassificationExpression, MetadataDefinition, NamespaceFeatureMember, NamespaceImport,
-    NonFeatureMember, OccurrenceDefinitionPrefix, OwnedAnnotation, Package, PackageBody,
-    PackageDeclaration, PackageMember, PortDefinition, QualifiedName, RelationshipBody,
-    RootNamespace, Step, Succession, UnaryOperatorExpression, UseCaseDefinition,
+    AliasMember, AstNode, AttributeDefinition, BinaryOperatorExpression, BindingConnector,
+    ClassificationExpression, ConditionalBinaryOperatorExpression, ConditionalExpression,
+    ConjugatedPortDefinition, ConjugatedPortDefinitionMember, Connector, Definition,
+    DefinitionPrefix, Dependency, ElementFilterMember, EnumerationDefinition, ExtendedDefinition,
+    ExtentExpression, Feature, FilterPackage, Identification, Import, LibraryPackage, MemberPrefix,
+    MembershipImport, MetaclassificationExpression, MetadataDefinition, NamespaceFeatureMember,
+    NamespaceImport, NonFeatureMember, OccurrenceDefinitionPrefix, OwnedAnnotation, Package,
+    PackageBody, PackageDeclaration, PackageMember, PortDefinition, QualifiedName,
+    RelationshipBody, RootNamespace, Step, Succession, UnaryOperatorExpression, UseCaseDefinition,
 };
 use sv2_syntax::{Language, SyntaxKind, SyntaxNode, SyntaxToken};
 
@@ -5209,6 +5209,65 @@ fn a_succession_without_its_target_keeps_its_declaration_and_body() {
             .collect::<Vec<_>>(),
         [semicolon],
         "one diagnostic, at the `;` where the target was expected: {:?}",
+        parse.errors()
+    );
+}
+
+/// `binding-connector/target-missing.kerml`: `binding of a =;`, then `binding of a = b;`.
+/// The header states what it pins and where the outcome comes from.
+#[test]
+fn a_binding_connector_without_its_second_end_keeps_its_declaration_and_body() {
+    let source = include_str!("malformed/binding-connector/target-missing.kerml");
+    let parse = trees::parsed(source, Language::KerMl);
+    let root = parse.syntax();
+
+    // 1, 2a and 3. two binding connectors, both keeping their `;` bodies.
+    let text = |node: Option<SyntaxNode>| node.map(|n| n.text().to_string());
+    let bindings: Vec<BindingConnector> = root
+        .descendants()
+        .filter_map(BindingConnector::cast)
+        .collect();
+    let read: Vec<[Option<String>; 2]> = bindings
+        .iter()
+        .map(|binding| [text(binding.declaration()), text(binding.body())])
+        .collect();
+    let row = |declaration: &str| [Some(declaration.to_owned()), Some(";".to_owned())];
+    assert_eq!(
+        read,
+        [row("of a ="), row("of a = b")],
+        "the first declaration stops at `=`; the second binding connector is whole"
+    );
+
+    // 2b. the first declaration's second end is present and spans no text.
+    let ends: Vec<bool> = bindings
+        .first()
+        .and_then(BindingConnector::declaration)
+        .map(|declaration| {
+            declaration
+                .children()
+                .filter(|child| child.kind() == SyntaxKind::ConnectorEndMember)
+                .map(|end| end.text_range().is_empty())
+                .collect()
+        })
+        .unwrap_or_default();
+    assert_eq!(
+        ends,
+        [false, true],
+        "two ends: the first `a`, and an empty second"
+    );
+
+    // 2c. reported, once, at the `;` after the `=`.
+    let semicolon = source
+        .find("\tbinding of a =;")
+        .map(|line| line + "\tbinding of a =".len())
+        .unwrap_or_default();
+    assert_eq!(
+        error_ranges(&parse)
+            .iter()
+            .map(|range| usize::from(range.start()))
+            .collect::<Vec<_>>(),
+        [semicolon],
+        "one diagnostic, at the `;` where the second end was expected: {:?}",
         parse.errors()
     );
 }

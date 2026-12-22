@@ -5774,3 +5774,89 @@ fn the_successions_of_take_picture_order_a_step_before_a_state() {
         "two successions, each `succession <end> then <end>;`"
     );
 }
+
+/// Every binding connector under `root`, in preorder: prefix, keyword, declaration and
+/// body, each as trimmed text (where the trivia between two slots is attached is the
+/// parser's choice).
+fn binding_connectors(root: &SyntaxNode) -> Vec<[Option<String>; 4]> {
+    let text = |node: Option<SyntaxNode>| node.map(|n| n.text().to_string().trim().to_owned());
+    root.descendants()
+        .filter_map(sv2_ast::BindingConnector::cast)
+        .map(|binding| {
+            [
+                text(binding.prefix()),
+                binding
+                    .binding_keyword()
+                    .map(|keyword| keyword.text().to_owned()),
+                text(binding.declaration()),
+                text(binding.body()),
+            ]
+        })
+        .collect()
+}
+
+/// One expected row of [`binding_connectors`], with an empty prefix.
+fn binding_row(declaration: &str, body: &str) -> [Option<String>; 4] {
+    [
+        Some(String::new()),
+        Some("binding".to_owned()),
+        Some(declaration.to_owned()),
+        Some(body.to_owned()),
+    ]
+}
+
+/// `Connectors.kerml` writes a binding connector in each of the declaration's shapes:
+///
+/// ```text
+///   line 14:  binding a = b;
+///   line 15:  binding ab of a = b;
+///   line 16:  binding {
+///   line 17:      end feature references a;
+///   line 18:      end feature references b;
+///   line 19:  }
+///   line 20:  binding ab1 : AS of a = b;
+/// ```
+///
+/// `BindingConnector = FeaturePrefix 'binding' BindingConnectorDeclaration TypeBody`, and
+/// `BindingConnectorDeclaration` is a `FeatureDeclaration` with optional `of ... = ...`
+/// ends, or an optional `all` and optional ends (`KerML` 8.2.5.5.2). So line 16's
+/// declaration is written as nothing at all, and its ends are end features in the body.
+#[test]
+fn the_binding_connectors_of_connectors_kerml_answer_each_declaration_shape() {
+    let root = tree_of("vendor/corpus/kerml/src/examples/Simple Tests/Connectors.kerml");
+    assert_eq!(
+        binding_connectors(&root),
+        [
+            binding_row("a = b", ";"),
+            binding_row("ab of a = b", ";"),
+            binding_row(
+                "",
+                "{\n\t\t\tend feature references a;\n\t\t\tend feature references b;\n\t\t}"
+            ),
+            binding_row("ab1 : AS of a = b", ";"),
+        ],
+        "four binding connectors: ends alone, named, empty with a braced body, named and typed"
+    );
+}
+
+/// `Features.kerml` binds two features to others, in text that reads like a feature
+/// value:
+///
+/// ```text
+///   line 60:  binding vin = v.vin;
+///   line 64:  binding x = vin;
+/// ```
+///
+/// A binding connector writes no `ValuePart` (`KerML` 8.2.5.5.2): its `=` stands between
+/// two connector ends in the declaration's second alternative, with `of` omitted
+/// (7.4.6.3). So the declaration runs from the first end to the last, and the `= v.vin`
+/// is not a value.
+#[test]
+fn the_binding_connectors_of_features_kerml_bind_two_ends() {
+    let root = tree_of("vendor/corpus/kerml/src/examples/Simple Tests/Features.kerml");
+    assert_eq!(
+        binding_connectors(&root),
+        [binding_row("vin = v.vin", ";"), binding_row("x = vin", ";")],
+        "two binding connectors, each `binding <end> = <end>;`"
+    );
+}
