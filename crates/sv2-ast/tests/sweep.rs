@@ -12,12 +12,13 @@ use sv2_ast::{
     AliasMember, AstNode, BinaryOperatorExpression, BindingConnector, ClassificationExpression,
     Comment, ConditionalBinaryOperatorExpression, ConditionalExpression, ConjugatedPortDefinition,
     ConjugatedPortDefinitionMember, Connector, Definition, DefinitionPrefix, Dependency,
-    ElementFilterMember, EnumerationDefinition, ExtendedDefinition, ExtentExpression, Feature,
-    FilterPackage, Identification, Import, ImportDeclaration, LibraryPackage, MemberPrefix,
-    MembershipImport, MetaclassificationExpression, MetadataDefinition, NamespaceFeatureMember,
-    NamespaceImport, NonFeatureMember, OccurrenceDefinitionPrefix, OwnedAnnotation, Package,
-    PackageBody, PackageDeclaration, PackageMember, QualifiedName, RelationshipBody, RootNamespace,
-    Step, Succession, UnaryOperatorExpression, UseCaseDefinition, VisibilityIndicator,
+    Documentation, ElementFilterMember, EnumerationDefinition, ExtendedDefinition,
+    ExtentExpression, Feature, FilterPackage, Identification, Import, ImportDeclaration,
+    LibraryPackage, MemberPrefix, MembershipImport, MetaclassificationExpression,
+    MetadataDefinition, NamespaceFeatureMember, NamespaceImport, NonFeatureMember,
+    OccurrenceDefinitionPrefix, OwnedAnnotation, Package, PackageBody, PackageDeclaration,
+    PackageMember, QualifiedName, RelationshipBody, RootNamespace, Step, Succession,
+    UnaryOperatorExpression, UseCaseDefinition, VisibilityIndicator,
 };
 use sv2_syntax::{SyntaxElement, SyntaxKind, SyntaxNode, SyntaxToken};
 
@@ -5375,6 +5376,117 @@ fn assert_comment_accessor(node: &SyntaxNode) {
     );
 }
 
+/// A documentation comment's slots in order: `doc`, the identification, `locale`, the
+/// locale string and the body.
+type DocumentationSlots = (
+    Option<SyntaxToken>,
+    Option<SyntaxNode>,
+    Option<SyntaxToken>,
+    Option<SyntaxToken>,
+    Option<SyntaxToken>,
+);
+
+/// A documentation comment's slots, re-derived by position, asserting the shape (`SysML`
+/// 8.2.2.4.2). The body is a `RegularComment`, kept while the rest of the trivia is
+/// skipped, as in `comment_slots`.
+fn documentation_slots(node: &SyntaxNode) -> DocumentationSlots {
+    let mut rest = node
+        .children_with_tokens()
+        .filter(|element| {
+            element.kind() == SyntaxKind::RegularComment || !sv2_syntax::is_trivia(element.kind())
+        })
+        .peekable();
+    let mut take = |kind: SyntaxKind| rest.next_if(|element| element.kind() == kind);
+    let keyword = take(SyntaxKind::KwDoc).and_then(SyntaxElement::into_token);
+    let identification = take(SyntaxKind::Identification).and_then(SyntaxElement::into_node);
+    let locale_keyword = take(SyntaxKind::KwLocale).and_then(SyntaxElement::into_token);
+    let locale = locale_keyword
+        .as_ref()
+        .and_then(|_| take(SyntaxKind::StringValue))
+        .and_then(SyntaxElement::into_token);
+    let body = take(SyntaxKind::RegularComment).and_then(SyntaxElement::into_token);
+    let left: Vec<SyntaxKind> = rest.map(|element| element.kind()).collect();
+    assert!(
+        keyword.is_some() && identification.is_some() && left.is_empty(),
+        "a documentation comment is `doc`, an identification, a locale and a body, at \
+         {:?}; left over: {left:?}",
+        node.text_range()
+    );
+    // The identification holds none of the slots' tokens: it is an optional `<` NAME `>`
+    // and an optional NAME (8.2.2.2), and a NAME is a `BasicName` or an `UnrestrictedName`,
+    // never a keyword, a string or a comment (`KerML` 8.2.2.3). This makes the tokens read
+    // from descendants equivalent. Only the identification is scanned.
+    assert!(
+        !identification.iter().any(|identification| {
+            identification.descendants_with_tokens().any(|element| {
+                matches!(
+                    element.kind(),
+                    SyntaxKind::KwDoc
+                        | SyntaxKind::KwLocale
+                        | SyntaxKind::StringValue
+                        | SyntaxKind::RegularComment
+                )
+            })
+        }),
+        "a documentation comment's identification holds one of its slots, at {:?}",
+        node.text_range()
+    );
+    (keyword, identification, locale_keyword, locale, body)
+}
+
+/// What `Documentation` must satisfy at every node, whatever the tree (`SysML` 8.2.2.4.2,
+/// `KerML` 8.2.3.3.2). The identification is typed; the keywords, the locale and the body
+/// are tokens.
+fn assert_documentation_accessor(node: &SyntaxNode) {
+    let is_documentation = node.kind() == SyntaxKind::Documentation;
+    let cast = Documentation::cast(node.clone());
+    assert_eq!(
+        cast.is_some(),
+        is_documentation,
+        "Documentation::cast disagreed with node.kind() at {:?} {:?}",
+        node.kind(),
+        node.text_range()
+    );
+    let Some(documentation) = cast else {
+        return;
+    };
+
+    // (a) round trip.
+    assert_eq!(
+        documentation.syntax(),
+        node,
+        "Documentation::syntax did not return the node it was cast from, at {:?}",
+        node.text_range()
+    );
+
+    // (b) the shape, and (c) the differential: each accessor returns exactly the slot
+    // re-derived by position.
+    let read = || {
+        (
+            documentation.doc_keyword(),
+            documentation
+                .identification()
+                .map(|identification| identification.syntax().clone()),
+            documentation.locale_keyword(),
+            documentation.locale(),
+            documentation.body(),
+        )
+    };
+    assert_eq!(
+        read(),
+        documentation_slots(node),
+        "a Documentation accessor disagrees with the slot written, at {:?}",
+        node.text_range()
+    );
+
+    // (d) idempotent.
+    assert_eq!(
+        read(),
+        read(),
+        "a Documentation accessor disagreed with itself between two calls"
+    );
+}
+
 /// Every per-kind assertion for the namespace layer: the root, members, imports, names and annotations, at one node.
 fn assert_namespace_layer_accessors(node: &SyntaxNode) {
     assert_root_namespace_accessor(node);
@@ -5399,6 +5511,7 @@ fn assert_namespace_layer_accessors(node: &SyntaxNode) {
     assert_filter_package_accessor(node);
     assert_owned_annotation_accessor(node);
     assert_comment_accessor(node);
+    assert_documentation_accessor(node);
 }
 
 /// Every per-kind assertion for the definitions, their prefixes, and the nodes they own, at one node.
