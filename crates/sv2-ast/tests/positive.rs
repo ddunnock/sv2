@@ -6644,3 +6644,136 @@ fn a_succession_declaration_is_not_the_one_in_its_end_prefix() {
         "the prefix is `end c`, and the declaration is the succession's own `s`"
     );
 }
+
+/// `ConnectionTest.sysml` writes three bindings as usages, one in each form the
+/// production admits:
+///
+/// ```text
+///   line 22:  bind a = b;                     no `binding`, no declaration
+///   line 23:  binding ab bind a = b;          a declaration naming `ab`
+///   line 24:  binding ab1 : AB bind a = b;    a declaration naming and typing `ab1`
+/// ```
+///
+/// `BindingConnectorAsUsage = UsagePrefix ( 'binding' UsageDeclaration )? 'bind'
+/// ConnectorEndMember '=' ConnectorEndMember UsageBody` (`SysML` 8.2.2.13.2): the
+/// `binding` keyword and the declaration come together or not at all, and "if the
+/// declaration part is empty, then the keyword binding may be omitted" (7.13.3).
+#[test]
+fn the_bindings_of_connection_test_write_each_form_of_the_declaration() {
+    let root = tree_of("vendor/corpus/sysml/src/examples/Simple Tests/ConnectionTest.sysml");
+    let text = |node: Option<SyntaxNode>| node.map(|node| node.text().to_string());
+    let token = |token: Option<SyntaxToken>| token.map(|token| token.text().to_owned());
+    let read: Vec<[Option<String>; 7]> = root
+        .descendants()
+        .filter_map(sv2_ast::BindingConnectorAsUsage::cast)
+        .map(|binding| {
+            [
+                token(binding.binding_keyword()),
+                text(binding.declaration()),
+                token(binding.bind_keyword()),
+                text(binding.source_end()),
+                token(binding.eq_token()),
+                text(binding.target_end()),
+                text(binding.body()),
+            ]
+        })
+        .collect();
+    let row = |keyword: Option<&str>, declaration: Option<&str>| {
+        [
+            keyword.map(str::to_owned),
+            declaration.map(str::to_owned),
+            Some("bind".to_owned()),
+            Some("a".to_owned()),
+            Some("=".to_owned()),
+            Some("b".to_owned()),
+            Some(";".to_owned()),
+        ]
+    };
+    assert_eq!(
+        read,
+        [
+            row(None, None),
+            row(Some("binding"), Some("ab")),
+            row(Some("binding"), Some("ab1 : AB")),
+        ],
+        "three bindings, `a` = `b`, declared in each of the three forms"
+    );
+}
+
+/// A binding whose prefix carries a declaration of its own: `end c binding s bind a =
+/// b;`.
+///
+/// `UsagePrefix = UnextendedUsagePrefix UsageExtensionKeyword*`, `EndUsagePrefix = 'end'
+/// OwnedCrossFeatureMember?` and `OwnedCrossFeature = BasicUsagePrefix UsageDeclaration`
+/// (`SysML` 8.2.2.6.2): an end prefix with a cross feature writes a `UsageDeclaration`
+/// inside the prefix, before the binding's own. So the binding's declaration is `s`, and
+/// `c` is the cross feature's.
+///
+/// Hand-written because no pinned file writes a prefix on a binding usage at all, so
+/// without it `declaration()` reading descendants rather than children would survive the
+/// whole sweep, answering `c`.
+#[test]
+fn a_binding_declaration_is_not_the_one_in_its_end_prefix() {
+    let root = trees::tree(
+        "connection def C {\n\tend c binding s bind a = b;\n}\n",
+        sv2_syntax::Language::SysMl,
+    );
+    let read: Vec<[Option<String>; 2]> = root
+        .descendants()
+        .filter_map(sv2_ast::BindingConnectorAsUsage::cast)
+        .map(|binding| {
+            [
+                binding.prefix().map(|prefix| prefix.text().to_string()),
+                binding
+                    .declaration()
+                    .map(|declaration| declaration.text().to_string()),
+            ]
+        })
+        .collect();
+    assert_eq!(
+        read,
+        [[Some("end c".to_owned()), Some("s".to_owned())]],
+        "the prefix is `end c`, and the declaration is the binding's own `s`"
+    );
+}
+
+/// A binding with no declaration whose body holds a declared binding: `bind a = b {
+/// binding x bind c = d; }`.
+///
+/// `UsageBody = DefinitionBody` and a `DefinitionBody` holds usage members (`SysML`
+/// 8.2.2.6.1, 8.2.2.6.2), so a binding's body may hold a binding of its own; the outer
+/// one writes no `binding`, so its keyword and declaration are absent, and the inner
+/// one's are `binding` and `x`.
+///
+/// Hand-written because no pinned file nests a binding in a binding's body, and without
+/// it the view's own-token helper reading descendant tokens rather than children survived
+/// the whole sweep, answering the inner `binding` for the outer.
+#[test]
+fn a_binding_keyword_is_not_the_one_in_its_body() {
+    let root = trees::tree(
+        "part def P {\n\tbind a = b {\n\t\tbinding x bind c = d;\n\t}\n}\n",
+        sv2_syntax::Language::SysMl,
+    );
+    let read: Vec<[Option<String>; 2]> = root
+        .descendants()
+        .filter_map(sv2_ast::BindingConnectorAsUsage::cast)
+        .map(|binding| {
+            [
+                binding
+                    .binding_keyword()
+                    .map(|keyword| keyword.text().to_owned()),
+                binding
+                    .declaration()
+                    .map(|declaration| declaration.text().to_string()),
+            ]
+        })
+        .collect();
+    assert_eq!(
+        read,
+        [
+            [None, None],
+            [Some("binding".to_owned()), Some("x".to_owned())]
+        ],
+        "the outer binding writes no `binding`; the inner one writes `binding x`"
+    );
+}
