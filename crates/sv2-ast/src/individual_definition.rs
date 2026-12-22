@@ -8,6 +8,7 @@ use sv2_syntax::{SyntaxElement, SyntaxKind, SyntaxNode, SyntaxToken};
 use crate::ast_node::AstNode;
 use crate::basic_definition_prefix::BasicDefinitionPrefix;
 use crate::definition::Definition;
+use crate::empty_multiplicity_member::EmptyMultiplicityMember;
 
 /// An individual definition.
 ///
@@ -36,9 +37,9 @@ use crate::definition::Definition;
 /// misplaced word is a missing node, and those two accessors answer `None` on no tree this
 /// parser builds.
 ///
-/// `Definition` and the basic prefix have views and are returned typed. The extension
-/// keywords and the empty multiplicity have kinds of their own and no views yet, so they
-/// are returned raw until they do. The keywords are this node's own tokens.
+/// `Definition`, the basic prefix and the empty multiplicity have views and are returned
+/// typed. The extension keywords have a kind of their own and no view yet, so they are
+/// returned raw until they do. The keywords are this node's own tokens.
 // node: IndividualDefinition
 pub struct IndividualDefinition(SyntaxNode);
 
@@ -62,6 +63,13 @@ impl IndividualDefinition {
     /// The `BasicDefinitionPrefix`, `abstract` or `variation`, when one is written.
     ///
     /// Typed: which keyword it is belongs to that node, so ask it.
+    ///
+    /// The first direct child of its kind. First, not only: the production states at most
+    /// one of each, and `tests/sweep.rs` asserts the node's elements are in the
+    /// production's order with one of each, which is what makes taking the last an
+    /// equivalent mutation. Searching descendants is NOT equivalent: an absent basic prefix
+    /// would be answered by one in the body, and the multiplicity, last, comes after the
+    /// body in preorder. `tests/positive.rs` nests a definition that catches both.
     pub fn basic_prefix(&self) -> Option<BasicDefinitionPrefix> {
         self.0.children().find_map(BasicDefinitionPrefix::cast)
     }
@@ -108,20 +116,17 @@ impl IndividualDefinition {
     ///
     /// It spans no text. It is the element the abstract syntax says an individual
     /// definition owns (`empty_multiplicity_member`,
-    /// `crates/sv2-syntax/src/parser/multiplicity.rs`), so it is returned as a node, raw,
-    /// because that kind has no view yet.
-    pub fn multiplicity(&self) -> Option<SyntaxNode> {
-        self.child(SyntaxKind::EmptyMultiplicityMember)
-    }
-
-    /// The first direct child of `kind`. First, not only: the production states at most
+    /// `crates/sv2-syntax/src/parser/multiplicity.rs`), so it is returned as a node,
+    /// typed.
+    ///
+    /// The first direct child of its kind. First, not only: the production states at most
     /// one of each, and `tests/sweep.rs` asserts the node's elements are in the
     /// production's order with one of each, which is what makes taking the last an
     /// equivalent mutation. Searching descendants is NOT equivalent: an absent basic prefix
     /// would be answered by one in the body, and the multiplicity, last, comes after the
     /// body in preorder. `tests/positive.rs` nests a definition that catches both.
-    fn child(&self, kind: SyntaxKind) -> Option<SyntaxNode> {
-        self.0.children().find(|child| child.kind() == kind)
+    pub fn multiplicity(&self) -> Option<EmptyMultiplicityMember> {
+        self.0.children().find_map(EmptyMultiplicityMember::cast)
     }
 
     /// The first of this node's own tokens of `kind`.

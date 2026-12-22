@@ -3122,7 +3122,7 @@ fn an_individual_definition_does_not_claim_the_slots_of_one_in_its_body() {
                     .collect::<Vec<_>>(),
                 individual
                     .multiplicity()
-                    .and_then(|multiplicity| multiplicity.parent())
+                    .and_then(|multiplicity| multiplicity.syntax().parent())
                     .as_ref()
                     == Some(individual.syntax()),
             ))
@@ -6214,5 +6214,115 @@ fn the_basic_definition_prefixes_of_connection_test_sysml_are_abstract() {
             [Some("abstract".to_owned()), None],
         ],
         "two `abstract` definitions"
+    );
+}
+
+/// Every empty multiplicity membership under `root`, in preorder: the kind of node that
+/// holds it, and the declaration of the definition it belongs to, as text. The owner is
+/// read from the ancestors, never the range: the membership is zero width.
+fn empty_multiplicity_members(root: &SyntaxNode) -> Vec<(Option<SyntaxKind>, Option<String>)> {
+    root.descendants()
+        .filter_map(sv2_ast::EmptyMultiplicityMember::cast)
+        .map(|member| {
+            let holder = member.syntax().parent();
+            // A prefix's definition is the prefix's parent; an individual definition holds
+            // the membership itself.
+            let definition = holder.as_ref().and_then(|holder| {
+                if holder.kind() == SyntaxKind::OccurrenceDefinitionPrefix {
+                    holder.parent()
+                } else {
+                    Some(holder.clone())
+                }
+            });
+            let declaration = definition
+                .and_then(|definition| definition.children().find_map(sv2_ast::Definition::cast))
+                .and_then(|definition| definition.declaration())
+                .map(|declaration| declaration.text().to_string());
+            (holder.map(|holder| holder.kind()), declaration)
+        })
+        .collect()
+}
+
+/// Whether each membership holds its one `EmptyMultiplicity`, and that it writes nothing.
+fn every_member_holds_an_empty_multiplicity(root: &SyntaxNode) -> bool {
+    root.descendants()
+        .filter_map(sv2_ast::EmptyMultiplicityMember::cast)
+        .all(|member| {
+            member
+                .empty_multiplicity()
+                .is_some_and(|multiplicity| multiplicity.text_range().is_empty())
+        })
+}
+
+/// `Individuals and Roles-1.sysml` writes `individual` three times:
+///
+/// ```text
+///   line  6:  individual part def Vehicle_1 :> Vehicle {
+///   line 11:  individual part def Wheel_1 :> Wheel;
+///   line 13:  individual part vehicle_1 : Vehicle_1 {
+/// ```
+///
+/// `OccurrenceDefinitionPrefix = BasicDefinitionPrefix? ( isIndividual ?= 'individual'
+/// ownedRelationship += EmptyMultiplicityMember )? DefinitionExtensionKeyword*` (`SysML`
+/// 8.2.2.9.1): each definition's prefix owns one membership. The usage's `individual` is
+/// `OccurrenceUsagePrefix`'s (8.2.2.9.2), which owns no multiplicity, so there are two.
+#[test]
+fn the_empty_multiplicities_of_individuals_and_roles_are_the_two_part_definitions() {
+    let root =
+        tree_of("vendor/corpus/sysml/src/training/28. Individuals/Individuals and Roles-1.sysml");
+    assert_eq!(
+        empty_multiplicity_members(&root),
+        [
+            (
+                Some(SyntaxKind::OccurrenceDefinitionPrefix),
+                Some("Vehicle_1 :> Vehicle".to_owned())
+            ),
+            (
+                Some(SyntaxKind::OccurrenceDefinitionPrefix),
+                Some("Wheel_1 :> Wheel".to_owned())
+            ),
+        ],
+        "one membership per individual part definition, none for the usage"
+    );
+    assert!(
+        every_member_holds_an_empty_multiplicity(&root),
+        "each membership holds its one empty multiplicity (`EmptyMultiplicity = {{ }}`)"
+    );
+}
+
+/// `Verification Case Usage Example.sysml` writes the other holder, three bare
+/// `individual def`s, and three `individual` usages:
+///
+/// ```text
+///   line 30:  individual def TestSystem :> MassVerificationSystem;
+///   line 32:  individual def TestVehicle1 :> Vehicle;
+///   line 33:  individual def TestVehicle2 :> Vehicle;
+/// ```
+///
+/// `IndividualDefinition = BasicDefinitionPrefix? isIndividual ?= 'individual'
+/// DefinitionExtensionKeyword* 'def' Definition ownedRelationship +=
+/// EmptyMultiplicityMember` (8.2.2.9.1): the definition holds the membership itself. The
+/// usages (lines 35, 38, 46) own none (8.2.2.9.2).
+#[test]
+fn the_empty_multiplicities_of_the_verification_case_example_are_its_individual_defs() {
+    let root = tree_of(
+        "vendor/corpus/sysml/src/training/34. Verification/Verification Case Usage Example.sysml",
+    );
+    let individual = Some(SyntaxKind::IndividualDefinition);
+    assert_eq!(
+        empty_multiplicity_members(&root),
+        [
+            (
+                individual,
+                Some("TestSystem :> MassVerificationSystem".to_owned())
+            ),
+            (individual, Some("TestVehicle1 :> Vehicle".to_owned())),
+            (individual, Some("TestVehicle2 :> Vehicle".to_owned())),
+        ],
+        "one membership per individual definition, none for the usages"
+    );
+    assert!(
+        every_member_holds_an_empty_multiplicity(&root),
+        "each membership holds its one empty multiplicity (`EmptyMultiplicity = {{ }}`)"
     );
 }

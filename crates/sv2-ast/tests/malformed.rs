@@ -10,8 +10,8 @@ use sv2_ast::{
     BindingConnector, ClassificationExpression, Comment, ConditionalBinaryOperatorExpression,
     ConditionalExpression, ConjugatedPortDefinition, ConjugatedPortDefinitionMember, Connector,
     Definition, DefinitionPrefix, Dependency, Documentation, ElementFilterMember,
-    EnumerationDefinition, ExtendedDefinition, ExtentExpression, Feature, FilterPackage,
-    Identification, Import, LibraryPackage, MemberPrefix, MembershipImport,
+    EmptyMultiplicityMember, EnumerationDefinition, ExtendedDefinition, ExtentExpression, Feature,
+    FilterPackage, Identification, Import, LibraryPackage, MemberPrefix, MembershipImport,
     MetaclassificationExpression, MetadataDefinition, NamespaceFeatureMember, NamespaceImport,
     NonFeatureMember, OccurrenceDefinitionPrefix, OwnedAnnotation, Package, PackageBody,
     PackageDeclaration, PackageMember, PartDefinition, PortDefinition, QualifiedName,
@@ -5500,6 +5500,88 @@ fn a_definition_written_with_both_basic_prefixes_keeps_only_the_second() {
             .collect::<Vec<_>>(),
         [variation],
         "one diagnostic, at the `variation` no member begins at: {:?}",
+        parse.errors()
+    );
+}
+
+/// Each part definition under `root`: whether its prefix is individual, whether that
+/// prefix answers a membership it holds itself, and the declaration, as text.
+fn individual_part_definitions(root: &SyntaxNode) -> Vec<(bool, bool, Option<String>)> {
+    root.descendants()
+        .filter_map(PartDefinition::cast)
+        .map(|definition| {
+            let prefix = definition.prefix();
+            (
+                prefix
+                    .as_ref()
+                    .is_some_and(OccurrenceDefinitionPrefix::is_individual),
+                prefix
+                    .as_ref()
+                    .and_then(OccurrenceDefinitionPrefix::multiplicity)
+                    .is_some_and(|member| {
+                        member.syntax().parent().as_ref() == prefix.as_ref().map(AstNode::syntax)
+                    }),
+                definition
+                    .definition()
+                    .and_then(|definition| definition.declaration())
+                    .map(|declaration| declaration.text().to_string()),
+            )
+        })
+        .collect()
+}
+
+/// `empty-multiplicity-member/individual-written-twice.sysml`: `individual individual part
+/// def A;`, then `individual part def B;`. The header states what it pins and where the
+/// outcome comes from.
+#[test]
+fn a_doubled_individual_brings_no_second_empty_multiplicity() {
+    let source = include_str!("malformed/empty-multiplicity-member/individual-written-twice.sysml");
+    let parse = trees::parsed(source, Language::SysMl);
+    let root = parse.syntax();
+
+    // 1 and 2a. two memberships, each held by a prefix and each holding its one empty
+    // multiplicity; the `Error` holding the stray `individual` holds none.
+    let members: Vec<(Option<SyntaxKind>, bool)> = root
+        .descendants()
+        .filter_map(EmptyMultiplicityMember::cast)
+        .map(|member| {
+            (
+                member.syntax().parent().map(|parent| parent.kind()),
+                member.empty_multiplicity().is_some(),
+            )
+        })
+        .collect();
+    let prefix = Some(SyntaxKind::OccurrenceDefinitionPrefix);
+    assert_eq!(
+        members,
+        [(prefix, true), (prefix, true)],
+        "two memberships, one per prefix, none for the stray `individual`"
+    );
+
+    // 3. the neighbours: each prefix is individual and answers its own membership, and
+    // the declarations still name `A` and `B`.
+    let definitions = individual_part_definitions(&root);
+    assert_eq!(
+        definitions,
+        [
+            (true, true, Some("A".to_owned())),
+            (true, true, Some("B".to_owned())),
+        ],
+        "both part definitions keep their individual prefix, membership and name"
+    );
+
+    // 2b. reported, once, at the first `individual`.
+    let first = source
+        .find("\tindividual individual")
+        .map(|at| at + 1)
+        .unwrap_or_default();
+    assert_eq!(
+        error_ranges(&parse)
+            .iter()
+            .map(|range| usize::from(range.start()))
+            .collect::<Vec<_>>(),
+        [first],
+        "one diagnostic, at the `individual` no member begins at: {:?}",
         parse.errors()
     );
 }
