@@ -10,7 +10,7 @@ mod trees;
 
 use sv2_ast::{
     ActionBody, AliasMember, AstNode, BasicDefinitionPrefix, BinaryOperatorExpression,
-    BindingConnector, BindingConnectorAsUsage, ClassificationExpression, Comment,
+    BindingConnector, BindingConnectorAsUsage, CalculationBody, ClassificationExpression, Comment,
     ConditionalBinaryOperatorExpression, ConditionalExpression, ConjugatedPortDefinition,
     ConjugatedPortDefinitionMember, Connector, Definition, DefinitionDeclaration, DefinitionPrefix,
     Dependency, Documentation, ElementFilterMember, EmptyMultiplicityMember, EnumerationDefinition,
@@ -5906,6 +5906,7 @@ fn assert_definition_layer_accessors(node: &SyntaxNode) {
     assert_view_definition_accessor(node);
     assert_view_definition_body_accessor(node);
     assert_action_body_accessor(node);
+    assert_calculation_body_accessor(node);
     assert_viewpoint_definition_accessor(node);
     assert_constraint_definition_accessor(node);
     assert_calculation_definition_accessor(node);
@@ -6545,5 +6546,96 @@ fn assert_action_body_accessor(node: &SyntaxNode) {
         read(),
         read(),
         "a ActionBody accessor disagreed with itself between two calls"
+    );
+}
+
+/// A `CalculationBody`'s own `;`, `{`, body part and `}`, each re-derived by its position
+/// among the node's own elements, which are asserted to be one of nothing (neither
+/// alternative written), `;`, `{` and a part (unclosed), or `{`, a part and `}` (`SysML`
+/// 8.2.2.19, with `calculation_body` and `braced_calculation_body` in
+/// `crates/sv2-syntax/src/parser/calculation.rs` for the two recovery shapes). At most one
+/// of each is what makes the view's token helper taking the last an equivalent mutation.
+fn calculation_body_slots(node: &SyntaxNode) -> ([Option<SyntaxToken>; 3], Option<SyntaxNode>) {
+    let elements: Vec<SyntaxElement> = node
+        .children_with_tokens()
+        .filter(|element| !sv2_syntax::is_trivia(element.kind()))
+        .collect();
+    let kinds: Vec<SyntaxKind> = elements.iter().map(SyntaxElement::kind).collect();
+    assert!(
+        matches!(
+            kinds.as_slice(),
+            [] | [SyntaxKind::Semicolon]
+                | [SyntaxKind::LBrace, SyntaxKind::CalculationBodyPart]
+                | [
+                    SyntaxKind::LBrace,
+                    SyntaxKind::CalculationBodyPart,
+                    SyntaxKind::RBrace
+                ]
+        ),
+        "a CalculationBody's own elements are not the production's, at {:?}: {kinds:?}",
+        node.text_range()
+    );
+    let token = |index: usize, kind: SyntaxKind| {
+        elements
+            .get(index)
+            .and_then(|element| element.as_token())
+            .filter(|token| token.kind() == kind)
+            .cloned()
+    };
+    (
+        [
+            token(0, SyntaxKind::Semicolon),
+            token(0, SyntaxKind::LBrace),
+            token(2, SyntaxKind::RBrace),
+        ],
+        elements
+            .get(1)
+            .and_then(|element| element.as_node())
+            .cloned(),
+    )
+}
+
+/// What `CalculationBody` must satisfy at every node, whatever the tree: the cast
+/// contract; the differential against [`calculation_body_slots`], which asserts the
+/// shape; and that every accessor answers the same twice. The body part is raw, having no
+/// view yet; the punctuation is tokens.
+fn assert_calculation_body_accessor(node: &SyntaxNode) {
+    let view = CalculationBody::cast(node.clone());
+    assert_eq!(
+        view.is_some(),
+        node.kind() == SyntaxKind::CalculationBody,
+        "CalculationBody::cast disagreed with node.kind() at {:?} {:?}",
+        node.kind(),
+        node.text_range()
+    );
+    let Some(view) = view else {
+        return;
+    };
+    assert_eq!(
+        view.syntax(),
+        node,
+        "CalculationBody::syntax did not return the node it was cast from, at {:?}",
+        node.text_range()
+    );
+    let read = || {
+        (
+            [
+                view.semicolon_token(),
+                view.l_brace_token(),
+                view.r_brace_token(),
+            ],
+            view.body_part(),
+        )
+    };
+    assert_eq!(
+        read(),
+        calculation_body_slots(node),
+        "a CalculationBody accessor disagrees with the node's own elements, at {:?}",
+        node.text_range()
+    );
+    assert_eq!(
+        read(),
+        read(),
+        "a CalculationBody accessor disagreed with itself between two calls"
     );
 }

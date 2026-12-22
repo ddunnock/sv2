@@ -3404,7 +3404,7 @@ fn the_constraint_definitions_of_constraint_test_read_their_keywords_declaration
                 constraint
                     .declaration()
                     .map(|declaration| declaration.syntax().text().to_string()),
-                constraint.body().as_ref().and_then(opening),
+                constraint.body().and_then(|body| opening(body.syntax())),
             )
         })
         .collect();
@@ -3457,7 +3457,7 @@ fn calculation_definitions_of(relative: &str) -> Vec<CalculationDefinitionRead> 
                     .map(|basic| basic.syntax().text().to_string()),
                 calc.declaration()
                     .map(|declaration| declaration.syntax().text().to_string()),
-                calc.body().as_ref().and_then(opening),
+                calc.body().and_then(|body| opening(body.syntax())),
             )
         })
         .collect()
@@ -6848,5 +6848,68 @@ fn the_action_bodies_of_the_action_definition_example_hold_their_items() {
             ),
         ],
         "three braced bodies: two parameters each, then TakePicture's seven items"
+    );
+}
+
+/// A calculation body read: its `;`, `{` and `}`, its part's first item, and the kind of
+/// its part's last item.
+type CalculationBodyRead = ([Option<String>; 3], Option<String>, Option<SyntaxKind>);
+
+/// `Calculation Definitions.sysml` writes four calculation definitions, each with a
+/// braced `CalculationBody` ending in a `return`:
+///
+/// ```text
+///   line 5:   calc def Power { in whlpwr : PowerValue; ... return : PowerValue = ...; }
+///   line 12:  calc def Acceleration { in tp: PowerValue; ... return : ... ; }
+///   line 16:  calc def Velocity { in dt : TimeValue; ... return : SpeedValue = ...; }
+///   line 20:  calc def Position { in dt : TimeValue; ... return : LengthValue = ...; }
+/// ```
+///
+/// `CalculationBody = ';' | '{' CalculationBodyPart '}'` and `CalculationBodyPart =
+/// CalculationBodyItem* ResultExpressionMember?`, with `CalculationBodyItem =
+/// ActionBodyItem | ReturnParameterMember` (`SysML` 8.2.2.19). Each body is braced, its
+/// part opens on its first `in` parameter, and its last item is the `return`, a
+/// `ReturnParameterMember`; none writes a result expression after it.
+#[test]
+fn the_calculation_bodies_of_calculation_definitions_end_in_a_return() {
+    let root =
+        tree_of("vendor/corpus/sysml/src/training/30. Calculations/Calculation Definitions.sysml");
+    let token = |token: Option<SyntaxToken>| token.map(|token| token.text().to_owned());
+    let read: Vec<CalculationBodyRead> = root
+        .descendants()
+        .filter_map(sv2_ast::CalculationDefinition::cast)
+        .filter_map(|definition| definition.body())
+        .map(|body| {
+            let part = body.body_part();
+            (
+                [
+                    token(body.semicolon_token()),
+                    token(body.l_brace_token()),
+                    token(body.r_brace_token()),
+                ],
+                part.as_ref()
+                    .and_then(|part| part.children().next())
+                    .map(|first| first.text().to_string()),
+                part.and_then(|part| part.children().last())
+                    .map(|last| last.kind()),
+            )
+        })
+        .collect();
+    let row = |first: &str| {
+        (
+            [None, Some("{".to_owned()), Some("}".to_owned())],
+            Some(first.to_owned()),
+            Some(SyntaxKind::ReturnParameterMember),
+        )
+    };
+    assert_eq!(
+        read,
+        [
+            row("in whlpwr : PowerValue;"),
+            row("in tp: PowerValue;"),
+            row("in dt : TimeValue;"),
+            row("in dt : TimeValue;"),
+        ],
+        "four braced bodies, each opening on an `in` parameter and ending in a `return`"
     );
 }

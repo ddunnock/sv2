@@ -5957,3 +5957,72 @@ fn an_action_body_with_no_terminator_is_present_and_empty() {
         parse.errors()
     );
 }
+
+/// `calculation-body/terminator-missing.sysml`: `calc def R` with neither `;` nor `{`,
+/// then `calc def S;`. The header states what it pins and where the outcome comes from.
+#[test]
+fn a_calculation_body_with_no_terminator_is_present_and_empty() {
+    let source = include_str!("malformed/calculation-body/terminator-missing.sysml");
+    let parse = trees::parsed(source, Language::SysMl);
+    let root = parse.syntax();
+
+    // 1, 2a and 3. two definitions: the first named `R` with an empty body, the second
+    // whole. Each row is the declaration, then the body's `;`, `{` and `}`, and whether it
+    // has a body part.
+    let read: Vec<(Option<String>, [Option<String>; 3], bool)> = root
+        .descendants()
+        .filter_map(sv2_ast::CalculationDefinition::cast)
+        .map(|definition| {
+            let body = definition.body();
+            let token = |token: Option<SyntaxToken>| token.map(|token| token.text().to_owned());
+            (
+                definition
+                    .declaration()
+                    .map(|declaration| declaration.syntax().text().to_string()),
+                [
+                    body.as_ref().and_then(|body| token(body.semicolon_token())),
+                    body.as_ref().and_then(|body| token(body.l_brace_token())),
+                    body.as_ref().and_then(|body| token(body.r_brace_token())),
+                ],
+                body.is_some_and(|body| body.body_part().is_some()),
+            )
+        })
+        .collect();
+    assert_eq!(
+        read,
+        [
+            (Some("R".to_owned()), [None, None, None], false),
+            (
+                Some("S".to_owned()),
+                [Some(";".to_owned()), None, None],
+                false
+            ),
+        ],
+        "the first body is empty; the second is a `;`"
+    );
+    let first_body = root
+        .descendants()
+        .find_map(sv2_ast::CalculationBody::cast)
+        .map(|body| body.syntax().text_range().is_empty());
+    assert_eq!(
+        first_body,
+        Some(true),
+        "the first body is present and zero width"
+    );
+
+    // 2b. reported, once, at the second `calc`.
+    // Anchored on the code line: the header quotes `calc def S;` too.
+    let second = source
+        .find("\tcalc def S;")
+        .map(|at| at + 1)
+        .unwrap_or_default();
+    assert_eq!(
+        error_ranges(&parse)
+            .iter()
+            .map(|range| usize::from(range.start()))
+            .collect::<Vec<_>>(),
+        [second],
+        "one diagnostic, at the definition the body found instead of `;` or `{{`: {:?}",
+        parse.errors()
+    );
+}
