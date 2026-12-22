@@ -9,7 +9,7 @@ mod simple_definitions;
 mod trees;
 
 use sv2_ast::{
-    AliasMember, AstNode, BinaryOperatorExpression, ClassificationExpression,
+    AliasMember, AstNode, BinaryOperatorExpression, BindingConnector, ClassificationExpression,
     ConditionalBinaryOperatorExpression, ConditionalExpression, ConjugatedPortDefinition,
     ConjugatedPortDefinitionMember, Connector, Definition, DefinitionPrefix, Dependency,
     ElementFilterMember, EnumerationDefinition, ExtendedDefinition, ExtentExpression, Feature,
@@ -5123,6 +5123,120 @@ fn assert_succession_accessor(node: &SyntaxNode) {
     );
 }
 
+/// A binding connector's prefix, keyword, declaration and body, in that order.
+type BindingConnectorSlots = (
+    Option<SyntaxNode>,
+    Option<SyntaxToken>,
+    Option<SyntaxNode>,
+    Option<SyntaxNode>,
+);
+
+/// A binding connector's slots, re-derived by position, asserting the shape: the prefix,
+/// `binding`, the declaration and the body, each once (`KerML` 8.2.5.5.2).
+fn binding_connector_slots(node: &SyntaxNode) -> BindingConnectorSlots {
+    let mut rest = node
+        .children_with_tokens()
+        .filter(|element| !sv2_syntax::is_trivia(element.kind()))
+        .peekable();
+    let mut take = |kind: SyntaxKind| rest.next_if(|element| element.kind() == kind);
+    let prefix = take(SyntaxKind::FeaturePrefix).and_then(SyntaxElement::into_node);
+    let keyword = take(SyntaxKind::KwBinding).and_then(SyntaxElement::into_token);
+    let declaration =
+        take(SyntaxKind::BindingConnectorDeclaration).and_then(SyntaxElement::into_node);
+    let body = take(SyntaxKind::TypeBody).and_then(SyntaxElement::into_node);
+    let left: Vec<SyntaxKind> = rest.map(|element| element.kind()).collect();
+    assert!(
+        prefix.is_some() && declaration.is_some() && body.is_some() && left.is_empty(),
+        "a binding connector is a prefix, `binding`, a declaration and a body, at {:?}; left \
+         over: {left:?}",
+        node.text_range()
+    );
+    // The prefix holds no `binding` keyword and no declaration. `FeaturePrefix` is
+    // `EndFeaturePrefix OwnedCrossFeatureMember? | BasicFeaturePrefix`, then `#` metadata
+    // (8.2.4.3.1); a cross feature is a basic prefix and a `FeatureDeclaration`, and a
+    // multiplicity bound is a literal or a reference (8.2.5.11), so nothing in it can
+    // write a binding connector. This makes `binding_keyword()` reading descendant tokens,
+    // and `declaration()` reading descendants, equivalent: the prefix is the only slot
+    // before either in preorder. Only the prefix is scanned.
+    assert!(
+        !prefix.iter().any(|prefix| {
+            prefix.descendants_with_tokens().any(|element| {
+                matches!(
+                    element.kind(),
+                    SyntaxKind::KwBinding | SyntaxKind::BindingConnectorDeclaration
+                )
+            })
+        }),
+        "a binding connector's prefix holds a `binding` keyword or declaration, at {:?}",
+        node.text_range()
+    );
+    // Neither the prefix nor the declaration holds a body. A `BindingConnectorDeclaration`
+    // is a `FeatureDeclaration` and `ConnectorEndMember`s (8.2.5.5.2); a declaration is an
+    // identification, a multiplicity and specialization parts naming types and features
+    // (8.2.4.3.1), and a connector end a cross multiplicity, a name and a reference
+    // (8.2.5.5.1), so none of them owns a `TypeBody`, and the prefix is covered above.
+    // This makes `body()` reading descendants equivalent: those two are the only slots
+    // before the body in preorder. Only those two are scanned, never the body.
+    assert!(
+        !prefix.iter().chain(declaration.iter()).any(|slot| {
+            slot.descendants()
+                .any(|below| below.kind() == SyntaxKind::TypeBody)
+        }),
+        "a binding connector's prefix or declaration holds a body, at {:?}",
+        node.text_range()
+    );
+    (prefix, keyword, declaration, body)
+}
+
+/// What `BindingConnector` must satisfy at every node, whatever the tree (`KerML`
+/// 8.2.5.5.2). Every slot is raw, having no view yet, and the keyword is a token.
+fn assert_binding_connector_accessor(node: &SyntaxNode) {
+    let is_binding_connector = node.kind() == SyntaxKind::BindingConnector;
+    let cast = BindingConnector::cast(node.clone());
+    assert_eq!(
+        cast.is_some(),
+        is_binding_connector,
+        "BindingConnector::cast disagreed with node.kind() at {:?} {:?}",
+        node.kind(),
+        node.text_range()
+    );
+    let Some(binding_connector) = cast else {
+        return;
+    };
+
+    // (a) round trip.
+    assert_eq!(
+        binding_connector.syntax(),
+        node,
+        "BindingConnector::syntax did not return the node it was cast from, at {:?}",
+        node.text_range()
+    );
+
+    // (b) the shape, and (c) the differential: each accessor returns exactly the slot
+    // re-derived by position.
+    let read = || {
+        (
+            binding_connector.prefix(),
+            binding_connector.binding_keyword(),
+            binding_connector.declaration(),
+            binding_connector.body(),
+        )
+    };
+    assert_eq!(
+        read(),
+        binding_connector_slots(node),
+        "a BindingConnector accessor disagrees with the slot written, at {:?}",
+        node.text_range()
+    );
+
+    // (d) idempotent.
+    assert_eq!(
+        read(),
+        read(),
+        "a BindingConnector accessor disagreed with itself between two calls"
+    );
+}
+
 /// Every per-kind assertion for the namespace layer: the root, members, imports, names and annotations, at one node.
 fn assert_namespace_layer_accessors(node: &SyntaxNode) {
     assert_root_namespace_accessor(node);
@@ -5190,6 +5304,7 @@ fn assert_core_layer_accessors(node: &SyntaxNode) {
     assert_step_accessor(node);
     assert_connector_accessor(node);
     assert_succession_accessor(node);
+    assert_binding_connector_accessor(node);
 }
 
 /// Every per-kind assertion for the expression layer (`KerML` 8.2.5.8), at one node.
