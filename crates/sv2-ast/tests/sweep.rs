@@ -9,8 +9,8 @@ mod simple_definitions;
 mod trees;
 
 use sv2_ast::{
-    AliasMember, AstNode, BasicDefinitionPrefix, BinaryOperatorExpression, BindingConnector,
-    BindingConnectorAsUsage, ClassificationExpression, Comment,
+    ActionBody, AliasMember, AstNode, BasicDefinitionPrefix, BinaryOperatorExpression,
+    BindingConnector, BindingConnectorAsUsage, ClassificationExpression, Comment,
     ConditionalBinaryOperatorExpression, ConditionalExpression, ConjugatedPortDefinition,
     ConjugatedPortDefinitionMember, Connector, Definition, DefinitionDeclaration, DefinitionPrefix,
     Dependency, Documentation, ElementFilterMember, EmptyMultiplicityMember, EnumerationDefinition,
@@ -5905,6 +5905,7 @@ fn assert_definition_layer_accessors(node: &SyntaxNode) {
     assert_concern_definition_accessor(node);
     assert_view_definition_accessor(node);
     assert_view_definition_body_accessor(node);
+    assert_action_body_accessor(node);
     assert_viewpoint_definition_accessor(node);
     assert_constraint_definition_accessor(node);
     assert_calculation_definition_accessor(node);
@@ -6448,5 +6449,101 @@ fn assert_binding_connector_as_usage_accessor(node: &SyntaxNode) {
         read(),
         read(),
         "a BindingConnectorAsUsage accessor disagreed with itself between two calls"
+    );
+}
+
+/// An `ActionBody`'s own `;`, `{` and `}`, each re-derived by its position in the
+/// node's own tokens, which are asserted to be one of nothing (neither alternative
+/// written), `;`, `{` (unclosed) or `{` `}` (`SysML` 8.2.2.17.1, with `action_body` in
+/// `crates/sv2-syntax/src/parser/action.rs` for the two recovery shapes). At most one
+/// of each is what makes the view's token helper taking the last an equivalent mutation.
+fn action_body_tokens(node: &SyntaxNode) -> [Option<SyntaxToken>; 3] {
+    let tokens: Vec<SyntaxToken> = node
+        .children_with_tokens()
+        .filter_map(SyntaxElement::into_token)
+        .filter(|token| !sv2_syntax::is_trivia(token.kind()))
+        .collect();
+    let kinds: Vec<SyntaxKind> = tokens.iter().map(SyntaxToken::kind).collect();
+    assert!(
+        matches!(
+            kinds.as_slice(),
+            [] | [SyntaxKind::Semicolon | SyntaxKind::LBrace]
+                | [SyntaxKind::LBrace, SyntaxKind::RBrace]
+        ),
+        "a ActionBody's own tokens are not the production's, at {:?}: {kinds:?}",
+        node.text_range()
+    );
+    let at = |index: usize, kind: SyntaxKind| {
+        tokens
+            .get(index)
+            .filter(|token| token.kind() == kind)
+            .cloned()
+    };
+    [
+        at(0, SyntaxKind::Semicolon),
+        at(0, SyntaxKind::LBrace),
+        at(1, SyntaxKind::RBrace),
+    ]
+}
+
+/// What `ActionBody` must satisfy at every node, whatever the tree: the cast
+/// contract; the differential against [`action_body_tokens`], which asserts the
+/// token shape; that every item stands after the `{` and before the `}`, and none in the
+/// `;` form or the empty one; that `items()` is exactly the node's children, recovery
+/// `Error` nodes included (ADR-0002); and that every accessor answers the same twice.
+fn assert_action_body_accessor(node: &SyntaxNode) {
+    let view = ActionBody::cast(node.clone());
+    assert_eq!(
+        view.is_some(),
+        node.kind() == SyntaxKind::ActionBody,
+        "ActionBody::cast disagreed with node.kind() at {:?} {:?}",
+        node.kind(),
+        node.text_range()
+    );
+    let Some(view) = view else {
+        return;
+    };
+    assert_eq!(
+        view.syntax(),
+        node,
+        "ActionBody::syntax did not return the node it was cast from, at {:?}",
+        node.text_range()
+    );
+    let read = || {
+        (
+            [
+                view.semicolon_token(),
+                view.l_brace_token(),
+                view.r_brace_token(),
+            ],
+            view.items().collect::<Vec<_>>(),
+        )
+    };
+    assert_eq!(
+        read(),
+        (
+            action_body_tokens(node),
+            node.children().collect::<Vec<_>>()
+        ),
+        "a ActionBody accessor disagrees with the node's own elements, at {:?}",
+        node.text_range()
+    );
+    let items_inside = node.children().all(|item| {
+        let range = item.text_range();
+        view.l_brace_token()
+            .is_some_and(|brace| brace.text_range().end() <= range.start())
+            && view
+                .r_brace_token()
+                .is_none_or(|brace| range.end() <= brace.text_range().start())
+    });
+    assert!(
+        items_inside,
+        "a ActionBody item stands outside its braces, at {:?}",
+        node.text_range()
+    );
+    assert_eq!(
+        read(),
+        read(),
+        "a ActionBody accessor disagreed with itself between two calls"
     );
 }

@@ -3537,7 +3537,7 @@ fn action_definitions_of(relative: &str) -> Vec<ActionDefinitionRead> {
                 action
                     .declaration()
                     .map(|declaration| declaration.syntax().text().to_string()),
-                action.body().as_ref().and_then(opening),
+                action.body().and_then(|body| opening(body.syntax())),
             )
         })
         .collect()
@@ -6775,5 +6775,78 @@ fn a_binding_keyword_is_not_the_one_in_its_body() {
             [Some("binding".to_owned()), Some("x".to_owned())]
         ],
         "the outer binding writes no `binding`; the inner one writes `binding x`"
+    );
+}
+
+/// `Action Definition Example.sysml` writes three action definitions, each with a braced
+/// `ActionBody` (`SysML` 8.2.2.17.1, `ActionBody = ';' | '{' ActionBodyItem* '}'`):
+///
+/// ```text
+///   line 6:   action def Focus { in scene : Scene; out image : Image; }
+///   line 7:   action def Shoot { in image: Image; out picture : Picture; }
+///   line 9:   action def TakePicture { in scene : Scene; out picture : Picture;
+///                 bind focus.scene = scene;
+///                 action focus: Focus { ... }
+///                 flow from focus.image to shoot.image;
+///                 action shoot: Shoot { ... }
+///                 bind shoot.picture = picture; }
+/// ```
+///
+/// Which membership each item is follows from the clauses. A directed parameter is a
+/// `DefaultReferenceUsage` and a binding a `BindingConnectorAsUsage`, both
+/// `NonOccurrenceUsageElement`s, so `NonOccurrenceUsageMember`s (8.2.2.6.3). An action
+/// usage is a `BehaviorUsageElement`, reached through `ActionBodyItem`'s
+/// `ActionBehaviorMember = BehaviorUsageMember | ActionNodeMember` (8.2.2.17.1). A flow is
+/// a `StructureUsageElement`, so a `StructureUsageMember` (8.2.2.6.3).
+#[test]
+fn the_action_bodies_of_the_action_definition_example_hold_their_items() {
+    use sv2_syntax::SyntaxKind::{
+        BehaviorUsageMember, NonOccurrenceUsageMember, StructureUsageMember,
+    };
+    let root = tree_of(
+        "vendor/corpus/sysml/src/training/14. Action Definitions/Action Definition Example.sysml",
+    );
+    let token = |token: Option<SyntaxToken>| token.map(|token| token.text().to_owned());
+    let read: Vec<([Option<String>; 3], Vec<SyntaxKind>)> = root
+        .descendants()
+        .filter_map(sv2_ast::ActionDefinition::cast)
+        .filter_map(|definition| definition.body())
+        .map(|body| {
+            (
+                [
+                    token(body.semicolon_token()),
+                    token(body.l_brace_token()),
+                    token(body.r_brace_token()),
+                ],
+                body.items().map(|item| item.kind()).collect(),
+            )
+        })
+        .collect();
+    let braces = || [None, Some("{".to_owned()), Some("}".to_owned())];
+    assert_eq!(
+        read,
+        [
+            (
+                braces(),
+                vec![NonOccurrenceUsageMember, NonOccurrenceUsageMember]
+            ),
+            (
+                braces(),
+                vec![NonOccurrenceUsageMember, NonOccurrenceUsageMember]
+            ),
+            (
+                braces(),
+                vec![
+                    NonOccurrenceUsageMember,
+                    NonOccurrenceUsageMember,
+                    NonOccurrenceUsageMember,
+                    BehaviorUsageMember,
+                    StructureUsageMember,
+                    BehaviorUsageMember,
+                    NonOccurrenceUsageMember,
+                ]
+            ),
+        ],
+        "three braced bodies: two parameters each, then TakePicture's seven items"
     );
 }

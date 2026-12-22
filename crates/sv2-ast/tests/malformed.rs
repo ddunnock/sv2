@@ -5893,3 +5893,67 @@ fn a_binding_with_no_equals_has_no_equals_and_an_empty_second_end() {
         parse.errors()
     );
 }
+
+/// `action-body/terminator-missing.sysml`: `action def R` with neither `;` nor `{`, then
+/// `action def S;`. The header states what it pins and where the outcome comes from.
+#[test]
+fn an_action_body_with_no_terminator_is_present_and_empty() {
+    let source = include_str!("malformed/action-body/terminator-missing.sysml");
+    let parse = trees::parsed(source, Language::SysMl);
+    let root = parse.syntax();
+
+    // 1, 2a and 3. two definitions: the first named `R` with an empty body, the second
+    // whole. Each row is the declaration, then the body's `;`, `{` and `}`, and its items.
+    let read: Vec<(Option<String>, [Option<String>; 3], usize)> = root
+        .descendants()
+        .filter_map(sv2_ast::ActionDefinition::cast)
+        .map(|definition| {
+            let body = definition.body();
+            let token = |token: Option<SyntaxToken>| token.map(|token| token.text().to_owned());
+            (
+                definition
+                    .declaration()
+                    .map(|declaration| declaration.syntax().text().to_string()),
+                [
+                    body.as_ref().and_then(|body| token(body.semicolon_token())),
+                    body.as_ref().and_then(|body| token(body.l_brace_token())),
+                    body.as_ref().and_then(|body| token(body.r_brace_token())),
+                ],
+                body.map_or(0, |body| body.items().count()),
+            )
+        })
+        .collect();
+    assert_eq!(
+        read,
+        [
+            (Some("R".to_owned()), [None, None, None], 0),
+            (Some("S".to_owned()), [Some(";".to_owned()), None, None], 0),
+        ],
+        "the first body is empty; the second is a `;`"
+    );
+    let first_body = root
+        .descendants()
+        .find_map(sv2_ast::ActionBody::cast)
+        .map(|body| body.syntax().text_range().is_empty());
+    assert_eq!(
+        first_body,
+        Some(true),
+        "the first body is present and zero width"
+    );
+
+    // 2b. reported, once, at the second `action`.
+    // Anchored on the code line: the header quotes `action def S;` too.
+    let second = source
+        .find("\taction def S;")
+        .map(|at| at + 1)
+        .unwrap_or_default();
+    assert_eq!(
+        error_ranges(&parse)
+            .iter()
+            .map(|range| usize::from(range.start()))
+            .collect::<Vec<_>>(),
+        [second],
+        "one diagnostic, at the definition the body found instead of `;` or `{{`: {:?}",
+        parse.errors()
+    );
+}
