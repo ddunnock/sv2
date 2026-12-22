@@ -75,6 +75,7 @@ mod unary_operator_expression;
 mod use_case_definition;
 mod verification_case_definition;
 mod view_definition;
+mod view_definition_body;
 mod viewpoint_definition;
 mod visibility_indicator;
 
@@ -148,5 +149,6 @@ pub use crate::unary_operator_expression::UnaryOperatorExpression;
 pub use crate::use_case_definition::UseCaseDefinition;
 pub use crate::verification_case_definition::VerificationCaseDefinition;
 pub use crate::view_definition::ViewDefinition;
+pub use crate::view_definition_body::ViewDefinitionBody;
 pub use crate::viewpoint_definition::ViewpointDefinition;
 pub use crate::visibility_indicator::VisibilityIndicator;
