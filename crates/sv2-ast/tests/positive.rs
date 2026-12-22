@@ -5860,3 +5860,137 @@ fn the_binding_connectors_of_features_kerml_bind_two_ends() {
         "two binding connectors, each `binding <end> = <end>;`"
     );
 }
+
+/// What a comment's accessors answer, as text: `comment`, the identification, `about`,
+/// the annotations joined by `, `, `locale`, the locale and the body.
+type CommentSummary = [Option<String>; 7];
+
+/// Every comment under `root` whose text satisfies `pick`, in preorder.
+fn comments_where(root: &SyntaxNode, pick: impl Fn(&str) -> bool) -> Vec<CommentSummary> {
+    let token = |token: Option<SyntaxToken>| token.map(|t| t.text().to_owned());
+    root.descendants()
+        .filter_map(sv2_ast::Comment::cast)
+        .filter(|comment| pick(&comment.syntax().text().to_string()))
+        .map(|comment| {
+            let annotations: Vec<String> = comment
+                .annotations()
+                .map(|annotation| annotation.text().to_string())
+                .collect();
+            [
+                token(comment.comment_keyword()),
+                comment
+                    .identification()
+                    .map(|identification| identification.syntax().text().to_string()),
+                token(comment.about_keyword()),
+                Some(annotations.join(", ")),
+                token(comment.locale_keyword()),
+                token(comment.locale()),
+                token(comment.body()),
+            ]
+        })
+        .collect()
+}
+
+/// One expected [`CommentSummary`]. `header` is the identification and the annotations,
+/// or `None` for a comment with no `comment` keyword.
+fn comment_row(
+    header: Option<(&str, &[&str])>,
+    locale: Option<&str>,
+    body: &str,
+) -> CommentSummary {
+    let about = header.is_some_and(|(_, about)| !about.is_empty());
+    [
+        header.map(|_| "comment".to_owned()),
+        header.map(|(name, _)| name.to_owned()),
+        about.then(|| "about".to_owned()),
+        Some(
+            header
+                .map(|(_, about)| about.join(", "))
+                .unwrap_or_default(),
+        ),
+        locale.map(|_| "locale".to_owned()),
+        locale.map(str::to_owned),
+        Some(body.to_owned()),
+    ]
+}
+
+/// `Comments.kerml` writes every form of a comment's header:
+///
+/// ```text
+///   line 25:  locale "en_US" /* ... */
+///   line 31:  /* comment inside a package */
+///   line 32:  comment cmt /* Named Comment */
+///   line 33:  comment cmt_cmt about cmt /* Other Comment about Comment */
+///   line 37:  comment /* Comment in Class C */
+///   line 38:  comment about Comments /* Comment about Package */
+///   line 44:  comment about a locale "en_US" /* Comment about documenation with ID 'a' */
+/// ```
+///
+/// `Comment = ( 'comment' Identification ( 'about' Annotation ( ',' Annotation )* )? )? (
+/// 'locale' STRING_VALUE )? REGULAR_COMMENT` (`SysML` 8.2.2.4.2, `KerML` 8.2.3.3.2). A
+/// header with no name still has its `Identification`, empty; `locale` follows the whole
+/// header; and a bare `/* ... */` in a body is a comment with only its body.
+#[test]
+fn the_comments_of_comments_kerml_answer_each_header_form() {
+    let root = tree_of("vendor/corpus/kerml/src/examples/Simple Tests/Comments.kerml");
+    let picked = comments_where(&root, |text| {
+        text.starts_with("comment")
+            || text.starts_with("locale")
+            || text == "/* comment inside a package */"
+    });
+    assert_eq!(
+        picked,
+        [
+            comment_row(
+                None,
+                Some("\"en_US\""),
+                "/*\n * AAAA\n * BBBB\n *    CCC DDD    \n */"
+            ),
+            comment_row(None, None, "/* comment inside a package */"),
+            comment_row(Some(("cmt", &[])), None, "/* Named Comment */"),
+            comment_row(
+                Some(("cmt_cmt", &["cmt"])),
+                None,
+                "/* Other Comment about Comment */"
+            ),
+            comment_row(Some(("", &[])), None, "/* Comment in Class C */"),
+            comment_row(
+                Some(("", &["Comments"])),
+                None,
+                "/* Comment about Package */"
+            ),
+            comment_row(
+                Some(("", &["a"])),
+                Some("\"en_US\""),
+                "/* Comment about documenation with ID 'a' */"
+            ),
+        ],
+        "seven comments, each answering the parts its text writes"
+    );
+}
+
+/// A comment about two elements, written by hand because no tree in the repository writes
+/// `about` with more than one annotation (pinned by `tests/corpus_counts.rs`):
+///
+/// ```text
+///   comment c about A, B::C locale "fr" /* x */
+/// ```
+///
+/// `'about' Annotation ( ',' Annotation )*` (`SysML` 8.2.2.4.2), each `Annotation` a
+/// `QualifiedName` (8.2.2.4.1): two annotations, in the order written.
+#[test]
+fn a_comment_about_two_elements_answers_both_in_order() {
+    let root = trees::tree(
+        "package P { comment c about A, B::C locale \"fr\" /* x */ }",
+        sv2_syntax::Language::SysMl,
+    );
+    assert_eq!(
+        comments_where(&root, |_| true),
+        [comment_row(
+            Some(("c", &["A", "B::C"])),
+            Some("\"fr\""),
+            "/* x */"
+        )],
+        "both annotations, `A` first"
+    );
+}

@@ -193,6 +193,7 @@ fn measure_all_trees(counts: &mut Counts) {
                 SyntaxKind::FilterPackageMember => measure_filter_package_member(counts, &node),
                 SyntaxKind::Step => measure_step(counts, &node),
                 SyntaxKind::Connector => measure_connector(counts, &node),
+                SyntaxKind::Comment => measure_comment(counts, &node),
                 // port_definition.rs, `conjugated_port_definition_member()`: "No tree in the
                 // repository nests a port definition in another's body, so
                 // `tests/positive.rs` writes one by hand" -- which is why reading
@@ -353,6 +354,21 @@ fn measure_connector(counts: &mut Counts, connector: &SyntaxNode) {
     }
 }
 
+/// `comment.rs`'s and `tests/positive.rs`'s figures, at one `Comment`.
+fn measure_comment(counts: &mut Counts, comment: &SyntaxNode) {
+    // `annotations()`: "No tree in the repository writes more than one annotation", which
+    // is why reversing the order survives the sweep and a `tests/positive.rs` case is
+    // written by hand.
+    if comment
+        .children()
+        .filter(|child| child.kind() == SyntaxKind::Annotation)
+        .count()
+        > 1
+    {
+        bump(counts, "comment: about more than one annotation");
+    }
+}
+
 /// `visibility_indicator.rs`'s figures, at one indicator.
 fn measure_visibility(counts: &mut Counts, indicator: &SyntaxNode) {
     // "744 indicators sit under `Import` and 77 under `MemberPrefix` ... which is why the
@@ -449,6 +465,7 @@ fn the_corpus_counts_the_doc_comments_argue_from_still_hold() {
         ("step: its prefix holds a cross feature", 0),
         ("connector: its value owns a body", 0),
         ("connector: its prefix holds a cross feature", 0),
+        ("comment: about more than one annotation", 0),
         ("root_namespace: an Error member in a rejection file", 64),
     ]
     .into_iter()

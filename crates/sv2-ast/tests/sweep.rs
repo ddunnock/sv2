@@ -10,7 +10,7 @@ mod trees;
 
 use sv2_ast::{
     AliasMember, AstNode, BinaryOperatorExpression, BindingConnector, ClassificationExpression,
-    ConditionalBinaryOperatorExpression, ConditionalExpression, ConjugatedPortDefinition,
+    Comment, ConditionalBinaryOperatorExpression, ConditionalExpression, ConjugatedPortDefinition,
     ConjugatedPortDefinitionMember, Connector, Definition, DefinitionPrefix, Dependency,
     ElementFilterMember, EnumerationDefinition, ExtendedDefinition, ExtentExpression, Feature,
     FilterPackage, Identification, Import, ImportDeclaration, LibraryPackage, MemberPrefix,
@@ -5237,6 +5237,144 @@ fn assert_binding_connector_accessor(node: &SyntaxNode) {
     );
 }
 
+/// A comment's slots in order: `comment`, the identification, `about`, the annotations,
+/// `locale`, the locale string and the body.
+type CommentSlots = (
+    Option<SyntaxToken>,
+    Option<SyntaxNode>,
+    Option<SyntaxToken>,
+    Vec<SyntaxNode>,
+    Option<SyntaxToken>,
+    Option<SyntaxToken>,
+    Option<SyntaxToken>,
+);
+
+/// A comment's slots, re-derived by position, asserting the shape (`SysML` 8.2.2.4.2). The
+/// body is a `RegularComment`, which is trivia elsewhere and a token of this node here, so
+/// it is kept while the rest of the trivia is skipped.
+fn comment_slots(node: &SyntaxNode) -> CommentSlots {
+    let mut rest = node
+        .children_with_tokens()
+        .filter(|element| {
+            element.kind() == SyntaxKind::RegularComment || !sv2_syntax::is_trivia(element.kind())
+        })
+        .peekable();
+    let mut take = |kind: SyntaxKind| rest.next_if(|element| element.kind() == kind);
+    let keyword = take(SyntaxKind::KwComment).and_then(SyntaxElement::into_token);
+    let mut identification = None;
+    let mut about = None;
+    let mut annotations = Vec::new();
+    if keyword.is_some() {
+        identification = take(SyntaxKind::Identification).and_then(SyntaxElement::into_node);
+        about = take(SyntaxKind::KwAbout).and_then(SyntaxElement::into_token);
+        if about.is_some() {
+            annotations.extend(take(SyntaxKind::Annotation).and_then(SyntaxElement::into_node));
+            while take(SyntaxKind::Comma).is_some() {
+                annotations.extend(take(SyntaxKind::Annotation).and_then(SyntaxElement::into_node));
+            }
+        }
+    }
+    let locale_keyword = take(SyntaxKind::KwLocale).and_then(SyntaxElement::into_token);
+    let locale = locale_keyword
+        .as_ref()
+        .and_then(|_| take(SyntaxKind::StringValue))
+        .and_then(SyntaxElement::into_token);
+    let body = take(SyntaxKind::RegularComment).and_then(SyntaxElement::into_token);
+    let left: Vec<SyntaxKind> = rest.map(|element| element.kind()).collect();
+    assert!(
+        left.is_empty() && keyword.is_some() == identification.is_some(),
+        "a comment is an optional header with its identification, a locale and a body, \
+         at {:?}; left over: {left:?}",
+        node.text_range()
+    );
+    // No child node holds one of the comment's slots. The child nodes are the
+    // `Identification`, which holds names (8.2.2.2), and the `Annotation`s, each a
+    // `QualifiedName` (8.2.2.4.1); neither can write a comment's keyword, locale, body or
+    // annotation. This makes the tokens, and `annotations()`, read from descendants
+    // equivalent. Only those child nodes are scanned.
+    assert!(
+        !node.children().any(|child| {
+            child.descendants_with_tokens().skip(1).any(|element| {
+                matches!(
+                    element.kind(),
+                    SyntaxKind::KwComment
+                        | SyntaxKind::KwAbout
+                        | SyntaxKind::KwLocale
+                        | SyntaxKind::StringValue
+                        | SyntaxKind::RegularComment
+                        | SyntaxKind::Annotation
+                )
+            })
+        }),
+        "a comment's identification or annotation holds one of the comment's slots, at {:?}",
+        node.text_range()
+    );
+    (
+        keyword,
+        identification,
+        about,
+        annotations,
+        locale_keyword,
+        locale,
+        body,
+    )
+}
+
+/// What `Comment` must satisfy at every node, whatever the tree (`SysML` 8.2.2.4.2, `KerML`
+/// 8.2.3.3.2). The identification is typed; the annotations are raw, having no view yet;
+/// the keywords, the locale and the body are tokens.
+fn assert_comment_accessor(node: &SyntaxNode) {
+    let is_comment = node.kind() == SyntaxKind::Comment;
+    let cast = Comment::cast(node.clone());
+    assert_eq!(
+        cast.is_some(),
+        is_comment,
+        "Comment::cast disagreed with node.kind() at {:?} {:?}",
+        node.kind(),
+        node.text_range()
+    );
+    let Some(comment) = cast else {
+        return;
+    };
+
+    // (a) round trip.
+    assert_eq!(
+        comment.syntax(),
+        node,
+        "Comment::syntax did not return the node it was cast from, at {:?}",
+        node.text_range()
+    );
+
+    // (b) the shape, and (c) the differential: each accessor returns exactly the slot
+    // re-derived by position, the annotations in order.
+    let read = || {
+        (
+            comment.comment_keyword(),
+            comment
+                .identification()
+                .map(|identification| identification.syntax().clone()),
+            comment.about_keyword(),
+            comment.annotations().collect::<Vec<_>>(),
+            comment.locale_keyword(),
+            comment.locale(),
+            comment.body(),
+        )
+    };
+    assert_eq!(
+        read(),
+        comment_slots(node),
+        "a Comment accessor disagrees with the slot written, at {:?}",
+        node.text_range()
+    );
+
+    // (d) idempotent.
+    assert_eq!(
+        read(),
+        read(),
+        "a Comment accessor disagreed with itself between two calls"
+    );
+}
+
 /// Every per-kind assertion for the namespace layer: the root, members, imports, names and annotations, at one node.
 fn assert_namespace_layer_accessors(node: &SyntaxNode) {
     assert_root_namespace_accessor(node);
@@ -5260,6 +5398,7 @@ fn assert_namespace_layer_accessors(node: &SyntaxNode) {
     assert_namespace_import_accessor(node);
     assert_filter_package_accessor(node);
     assert_owned_annotation_accessor(node);
+    assert_comment_accessor(node);
 }
 
 /// Every per-kind assertion for the definitions, their prefixes, and the nodes they own, at one node.
