@@ -17,9 +17,9 @@ use sv2_ast::{
     FilterPackage, Identification, Import, ImportDeclaration, LibraryPackage, MemberPrefix,
     MembershipImport, MetaclassificationExpression, MetadataDefinition, NamespaceFeatureMember,
     NamespaceImport, NonFeatureMember, OccurrenceDefinitionPrefix, OwnedAnnotation, Package,
-    PackageBody, PackageDeclaration, PackageMember, QualifiedName, RelationshipBody, RootNamespace,
-    Step, Succession, TextualRepresentation, UnaryOperatorExpression, UseCaseDefinition,
-    VisibilityIndicator,
+    PackageBody, PackageDeclaration, PackageMember, QualifiedName, RelationshipBody,
+    RequirementBody, RootNamespace, Step, Succession, TextualRepresentation,
+    UnaryOperatorExpression, UseCaseDefinition, VisibilityIndicator,
 };
 use sv2_syntax::{SyntaxElement, SyntaxKind, SyntaxNode, SyntaxToken};
 
@@ -5900,6 +5900,7 @@ fn assert_definition_layer_accessors(node: &SyntaxNode) {
     assert_port_definition_accessor(node);
     assert_individual_definition_accessor(node);
     assert_requirement_definition_accessor(node);
+    assert_requirement_body_accessor(node);
     assert_concern_definition_accessor(node);
     assert_view_definition_accessor(node);
     assert_viewpoint_definition_accessor(node);
@@ -5972,4 +5973,100 @@ fn every_corpus_tree_holds_the_node_invariants() {
 fn every_rejection_tree_holds_the_node_invariants() {
     let visited = sweep(trees::rejection_files());
     assert!(visited > 0, "the rejection set produced no nodes");
+}
+
+/// A `RequirementBody`'s own `;`, `{` and `}`, each re-derived by its position in the
+/// node's own tokens, which are asserted to be one of nothing (neither alternative
+/// written), `;`, `{` (unclosed) or `{` `}` (`SysML` 8.2.2.21.1, with `requirement_body` in
+/// `crates/sv2-syntax/src/parser/requirement.rs` for the two recovery shapes). At most one
+/// of each is what makes the view's token helper taking the last an equivalent mutation.
+fn requirement_body_tokens(node: &SyntaxNode) -> [Option<SyntaxToken>; 3] {
+    let tokens: Vec<SyntaxToken> = node
+        .children_with_tokens()
+        .filter_map(SyntaxElement::into_token)
+        .filter(|token| !sv2_syntax::is_trivia(token.kind()))
+        .collect();
+    let kinds: Vec<SyntaxKind> = tokens.iter().map(SyntaxToken::kind).collect();
+    assert!(
+        matches!(
+            kinds.as_slice(),
+            [] | [SyntaxKind::Semicolon | SyntaxKind::LBrace]
+                | [SyntaxKind::LBrace, SyntaxKind::RBrace]
+        ),
+        "a RequirementBody's own tokens are not the production's, at {:?}: {kinds:?}",
+        node.text_range()
+    );
+    let at = |index: usize, kind: SyntaxKind| {
+        tokens
+            .get(index)
+            .filter(|token| token.kind() == kind)
+            .cloned()
+    };
+    [
+        at(0, SyntaxKind::Semicolon),
+        at(0, SyntaxKind::LBrace),
+        at(1, SyntaxKind::RBrace),
+    ]
+}
+
+/// What `RequirementBody` must satisfy at every node, whatever the tree: the cast
+/// contract; the differential against [`requirement_body_tokens`], which asserts the
+/// token shape; that every item stands after the `{` and before the `}`, and none in the
+/// `;` form or the empty one; that `items()` is exactly the node's children, recovery
+/// `Error` nodes included (ADR-0002); and that every accessor answers the same twice.
+fn assert_requirement_body_accessor(node: &SyntaxNode) {
+    let view = RequirementBody::cast(node.clone());
+    assert_eq!(
+        view.is_some(),
+        node.kind() == SyntaxKind::RequirementBody,
+        "RequirementBody::cast disagreed with node.kind() at {:?} {:?}",
+        node.kind(),
+        node.text_range()
+    );
+    let Some(view) = view else {
+        return;
+    };
+    assert_eq!(
+        view.syntax(),
+        node,
+        "RequirementBody::syntax did not return the node it was cast from, at {:?}",
+        node.text_range()
+    );
+    let read = || {
+        (
+            [
+                view.semicolon_token(),
+                view.l_brace_token(),
+                view.r_brace_token(),
+            ],
+            view.items().collect::<Vec<_>>(),
+        )
+    };
+    assert_eq!(
+        read(),
+        (
+            requirement_body_tokens(node),
+            node.children().collect::<Vec<_>>()
+        ),
+        "a RequirementBody accessor disagrees with the node's own elements, at {:?}",
+        node.text_range()
+    );
+    let items_inside = node.children().all(|item| {
+        let range = item.text_range();
+        view.l_brace_token()
+            .is_some_and(|brace| brace.text_range().end() <= range.start())
+            && view
+                .r_brace_token()
+                .is_none_or(|brace| range.end() <= brace.text_range().start())
+    });
+    assert!(
+        items_inside,
+        "a RequirementBody item stands outside its braces, at {:?}",
+        node.text_range()
+    );
+    assert_eq!(
+        read(),
+        read(),
+        "a RequirementBody accessor disagreed with itself between two calls"
+    );
 }
