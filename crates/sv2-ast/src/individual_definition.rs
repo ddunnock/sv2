@@ -6,6 +6,7 @@
 use sv2_syntax::{SyntaxElement, SyntaxKind, SyntaxNode, SyntaxToken};
 
 use crate::ast_node::AstNode;
+use crate::basic_definition_prefix::BasicDefinitionPrefix;
 use crate::definition::Definition;
 
 /// An individual definition.
@@ -35,9 +36,9 @@ use crate::definition::Definition;
 /// misplaced word is a missing node, and those two accessors answer `None` on no tree this
 /// parser builds.
 ///
-/// `Definition` has a view and is returned typed. The basic prefix, the extension keywords
-/// and the empty multiplicity have kinds of their own and no views yet, so they are
-/// returned raw until they do. The keywords are this node's own tokens.
+/// `Definition` and the basic prefix have views and are returned typed. The extension
+/// keywords and the empty multiplicity have kinds of their own and no views yet, so they
+/// are returned raw until they do. The keywords are this node's own tokens.
 // node: IndividualDefinition
 pub struct IndividualDefinition(SyntaxNode);
 
@@ -60,10 +61,9 @@ impl AstNode for IndividualDefinition {
 impl IndividualDefinition {
     /// The `BasicDefinitionPrefix`, `abstract` or `variation`, when one is written.
     ///
-    /// A raw `SyntaxNode` of kind `BasicDefinitionPrefix`, because that kind has no view
-    /// yet. Which keyword it is belongs to that node: ask it for its token.
-    pub fn basic_prefix(&self) -> Option<SyntaxNode> {
-        self.child(SyntaxKind::BasicDefinitionPrefix)
+    /// Typed: which keyword it is belongs to that node, so ask it.
+    pub fn basic_prefix(&self) -> Option<BasicDefinitionPrefix> {
+        self.0.children().find_map(BasicDefinitionPrefix::cast)
     }
 
     /// The `individual` keyword: `isIndividual`, always true of this production.
