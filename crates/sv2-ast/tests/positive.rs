@@ -3622,7 +3622,7 @@ fn analysis_case_definitions_of(relative: &str) -> Vec<ActionDefinitionRead> {
                 analysis
                     .declaration()
                     .map(|declaration| declaration.syntax().text().to_string()),
-                analysis.body().as_ref().and_then(opening),
+                analysis.body().and_then(|body| opening(body.syntax())),
             )
         })
         .collect()
@@ -3712,7 +3712,7 @@ fn verification_case_definitions_of(relative: &str) -> Vec<ActionDefinitionRead>
                 verification
                     .declaration()
                     .map(|declaration| declaration.syntax().text().to_string()),
-                verification.body().as_ref().and_then(opening),
+                verification.body().and_then(|body| opening(body.syntax())),
             )
         })
         .collect()
@@ -3793,7 +3793,7 @@ fn use_case_definitions_of(relative: &str) -> Vec<UseCaseDefinitionRead> {
                 use_case
                     .declaration()
                     .map(|declaration| declaration.syntax().text().to_string()),
-                use_case.body().as_ref().and_then(opening),
+                use_case.body().and_then(|body| opening(body.syntax())),
             )
         })
         .collect()
@@ -6911,5 +6911,58 @@ fn the_calculation_bodies_of_calculation_definitions_end_in_a_return() {
             row("in dt : TimeValue;"),
         ],
         "four braced bodies, each opening on an `in` parameter and ending in a `return`"
+    );
+}
+
+/// `AnalysisTest.sysml` writes two analysis definitions with braced case bodies, one
+/// ending in a result expression and one ending in an item:
+///
+/// ```text
+///   line 13:  analysis def AnalysisCase { subject v : V;  objective obj : ... { ... }
+///                                         v.m }
+///   line 23:  analysis def AnalysisPlan { subject v : V;  objective { ... }
+///                                         analysis analysisCase : AnalysisCase { ... } }
+/// ```
+///
+/// `CaseBody = ';' | '{' CaseBodyItem* ResultExpressionMember? '}'` and `CaseBodyItem =
+/// ActionBodyItem | SubjectMember | ActorMember | ObjectiveMember` (`SysML` 8.2.2.22).
+/// The subject and objective are their own members; an analysis case usage is a
+/// `BehaviorUsageElement` (8.2.2.6.3), reached through `ActionBodyItem`'s
+/// `ActionBehaviorMember = BehaviorUsageMember | ActionNodeMember` (8.2.2.17.1). `v.m`
+/// is the first body's result expression and not one of its items; the second body has
+/// none, and its nested usage's `return mass;` is that usage's, not the definition's.
+#[test]
+fn the_case_bodies_of_analysis_test_tell_items_from_the_result_expression() {
+    use sv2_syntax::SyntaxKind::{BehaviorUsageMember, ObjectiveMember, SubjectMember};
+    let root = tree_of("vendor/corpus/sysml/src/examples/Simple Tests/AnalysisTest.sysml");
+    let read: Vec<(Vec<SyntaxKind>, Option<String>, bool)> = root
+        .descendants()
+        .filter_map(sv2_ast::AnalysisCaseDefinition::cast)
+        .filter_map(|definition| definition.body())
+        .map(|body| {
+            (
+                body.items().map(|item| item.kind()).collect(),
+                body.result_expression_member()
+                    .map(|result| result.text().to_string()),
+                body.l_brace_token().is_some() && body.r_brace_token().is_some(),
+            )
+        })
+        .collect();
+    assert_eq!(
+        read,
+        [
+            (
+                vec![SubjectMember, ObjectiveMember],
+                Some("v.m".to_owned()),
+                true
+            ),
+            (
+                vec![SubjectMember, ObjectiveMember, BehaviorUsageMember],
+                None,
+                true
+            ),
+        ],
+        "a subject and an objective, then `v.m` as the result; then a subject, an objective \
+         and a nested analysis, with no result"
     );
 }

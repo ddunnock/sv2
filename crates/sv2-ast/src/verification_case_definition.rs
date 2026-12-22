@@ -6,6 +6,7 @@
 use sv2_syntax::{SyntaxElement, SyntaxKind, SyntaxNode, SyntaxToken};
 
 use crate::ast_node::AstNode;
+use crate::case_body::CaseBody;
 use crate::definition_declaration::DefinitionDeclaration;
 use crate::occurrence_definition_prefix::OccurrenceDefinitionPrefix;
 
@@ -28,9 +29,8 @@ use crate::occurrence_definition_prefix::OccurrenceDefinitionPrefix;
 /// therefore a missing node, never a node missing its keyword, and the keyword accessors
 /// answer `None` on no tree this parser builds.
 ///
-/// The prefix and the declaration have views and are returned typed. `CaseBody` has a kind
-/// of its own and no view yet, so it is returned raw until it does. The keywords are this
-/// node's own tokens.
+/// The prefix, the declaration and the body have views and are returned typed. The
+/// keywords are this node's own tokens.
 // node: VerificationCaseDefinition
 pub struct VerificationCaseDefinition(SyntaxNode);
 
@@ -87,9 +87,10 @@ impl VerificationCaseDefinition {
     /// The `CaseBody`: `;`, or `{` and its items and `}`. Zero width when neither `;` nor
     /// `{` follows the declaration, which the parser reports.
     ///
-    /// A raw `SyntaxNode` of kind `CaseBody`, because that kind has no view yet.
-    pub fn body(&self) -> Option<SyntaxNode> {
-        self.child(SyntaxKind::CaseBody)
+    /// Typed: its punctuation, its items and its result expression belong to that node, so
+    /// ask it.
+    pub fn body(&self) -> Option<CaseBody> {
+        self.child(SyntaxKind::CaseBody).and_then(CaseBody::cast)
     }
 
     /// The first direct child of `kind`.

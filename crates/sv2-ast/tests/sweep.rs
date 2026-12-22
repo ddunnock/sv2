@@ -10,8 +10,8 @@ mod trees;
 
 use sv2_ast::{
     ActionBody, AliasMember, AstNode, BasicDefinitionPrefix, BinaryOperatorExpression,
-    BindingConnector, BindingConnectorAsUsage, CalculationBody, ClassificationExpression, Comment,
-    ConditionalBinaryOperatorExpression, ConditionalExpression, ConjugatedPortDefinition,
+    BindingConnector, BindingConnectorAsUsage, CalculationBody, CaseBody, ClassificationExpression,
+    Comment, ConditionalBinaryOperatorExpression, ConditionalExpression, ConjugatedPortDefinition,
     ConjugatedPortDefinitionMember, Connector, Definition, DefinitionDeclaration, DefinitionPrefix,
     Dependency, Documentation, ElementFilterMember, EmptyMultiplicityMember, EnumerationDefinition,
     ExtendedDefinition, ExtentExpression, Feature, FilterPackage, Identification, Import,
@@ -3768,7 +3768,7 @@ fn assert_use_case_definition_accessor(node: &SyntaxNode) {
             view.def_keyword(),
             view.declaration()
                 .map(|declaration| declaration.syntax().clone()),
-            view.body(),
+            view.body().map(|body| body.syntax().clone()),
         ),
         (
             Some(shape.0),
@@ -5907,6 +5907,7 @@ fn assert_definition_layer_accessors(node: &SyntaxNode) {
     assert_view_definition_body_accessor(node);
     assert_action_body_accessor(node);
     assert_calculation_body_accessor(node);
+    assert_case_body_accessor(node);
     assert_viewpoint_definition_accessor(node);
     assert_constraint_definition_accessor(node);
     assert_calculation_definition_accessor(node);
@@ -6637,5 +6638,138 @@ fn assert_calculation_body_accessor(node: &SyntaxNode) {
         read(),
         read(),
         "a CalculationBody accessor disagreed with itself between two calls"
+    );
+}
+
+/// A `CaseBody`'s own `;`, `{` and `}`, each re-derived by its position in the node's own
+/// tokens, which are asserted to be one of nothing (neither alternative written), `;`, `{`
+/// (unclosed) or `{` `}` (`SysML` 8.2.2.22, with `case_body` in
+/// `crates/sv2-syntax/src/parser/case.rs` for the two recovery shapes). At most one of
+/// each is what makes the view's token helper taking the last an equivalent mutation.
+fn case_body_tokens(node: &SyntaxNode) -> [Option<SyntaxToken>; 3] {
+    let tokens: Vec<SyntaxToken> = node
+        .children_with_tokens()
+        .filter_map(SyntaxElement::into_token)
+        .filter(|token| !sv2_syntax::is_trivia(token.kind()))
+        .collect();
+    let kinds: Vec<SyntaxKind> = tokens.iter().map(SyntaxToken::kind).collect();
+    assert!(
+        matches!(
+            kinds.as_slice(),
+            [] | [SyntaxKind::Semicolon | SyntaxKind::LBrace]
+                | [SyntaxKind::LBrace, SyntaxKind::RBrace]
+        ),
+        "a CaseBody's own tokens are not the production's, at {:?}: {kinds:?}",
+        node.text_range()
+    );
+    let at = |index: usize, kind: SyntaxKind| {
+        tokens
+            .get(index)
+            .filter(|token| token.kind() == kind)
+            .cloned()
+    };
+    [
+        at(0, SyntaxKind::Semicolon),
+        at(0, SyntaxKind::LBrace),
+        at(1, SyntaxKind::RBrace),
+    ]
+}
+
+/// A `CaseBody`'s items and result expression, re-derived by position: the result
+/// expression is the last child node when it is a `ResultExpressionMember`, and the items
+/// are every child node before it. Asserted: no other child is a `ResultExpressionMember`
+/// (`SysML` 8.2.2.22 writes it once, after the items, and `case_body` builds it only after
+/// the item run ends). That is what makes the view's `items()` filtering the kind out
+/// equal to taking every child but the last, and its `result_expression_member()` taking
+/// the first of the kind equivalent to taking the last.
+fn case_body_parts(node: &SyntaxNode) -> (Vec<SyntaxNode>, Option<SyntaxNode>) {
+    let mut items: Vec<SyntaxNode> = node.children().collect();
+    let result = items
+        .last()
+        .filter(|last| last.kind() == SyntaxKind::ResultExpressionMember)
+        .cloned();
+    if result.is_some() {
+        items.pop();
+    }
+    assert!(
+        items
+            .iter()
+            .all(|item| item.kind() != SyntaxKind::ResultExpressionMember),
+        "a CaseBody holds a result expression before its last child, at {:?}",
+        node.text_range()
+    );
+    // No item is a recovery `Error`: `at_result_expression`
+    // (`crates/sv2-syntax/src/parser/calculation.rs`) ends the item run at anything that
+    // cannot start a `CaseBodyItem` (`SysML` 8.2.2.22) and hands it to the result
+    // expression, so the body loop never recovers between the braces. This is what makes
+    // the view's `items()` filtering `Error` out an equivalent mutation. Only the body's
+    // direct children are read, never below them.
+    assert!(
+        items.iter().all(|item| item.kind() != SyntaxKind::Error),
+        "a CaseBody holds a recovery Error among its items, at {:?}",
+        node.text_range()
+    );
+    (items, result)
+}
+
+/// What `CaseBody` must satisfy at every node, whatever the tree: the cast contract; the
+/// differential against [`case_body_tokens`] and [`case_body_parts`], which assert the
+/// shape; that every child stands after the `{` and before the `}`, and none in the `;`
+/// form or the empty one; and that every accessor answers the same twice. The items and
+/// the result expression are raw, having no views; the punctuation is tokens.
+fn assert_case_body_accessor(node: &SyntaxNode) {
+    let view = CaseBody::cast(node.clone());
+    assert_eq!(
+        view.is_some(),
+        node.kind() == SyntaxKind::CaseBody,
+        "CaseBody::cast disagreed with node.kind() at {:?} {:?}",
+        node.kind(),
+        node.text_range()
+    );
+    let Some(view) = view else {
+        return;
+    };
+    assert_eq!(
+        view.syntax(),
+        node,
+        "CaseBody::syntax did not return the node it was cast from, at {:?}",
+        node.text_range()
+    );
+    let read = || {
+        (
+            [
+                view.semicolon_token(),
+                view.l_brace_token(),
+                view.r_brace_token(),
+            ],
+            (
+                view.items().collect::<Vec<_>>(),
+                view.result_expression_member(),
+            ),
+        )
+    };
+    assert_eq!(
+        read(),
+        (case_body_tokens(node), case_body_parts(node)),
+        "a CaseBody accessor disagrees with the node's own elements, at {:?}",
+        node.text_range()
+    );
+    let inside = node.children().all(|child| {
+        let range = child.text_range();
+        view.l_brace_token()
+            .is_some_and(|brace| brace.text_range().end() <= range.start())
+            && view
+                .r_brace_token()
+                .is_none_or(|brace| range.end() <= brace.text_range().start())
+    });
+    assert!(
+        inside,
+        "a CaseBody child stands outside its braces, at {:?}",
+        node.text_range()
+    );
+    assert_eq!(
+        read(),
+        read(),
+        "a CaseBody accessor disagreed with itself between two calls"
     );
 }

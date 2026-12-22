@@ -4006,7 +4006,7 @@ fn use_case_definitions(root: &SyntaxNode) -> Vec<UseCaseSummary> {
                         .map(|declaration| declaration.syntax().clone()),
                 )
                 .unwrap_or_default(),
-                text(use_case.body()).unwrap_or_default(),
+                text(use_case.body().map(|body| body.syntax().clone())).unwrap_or_default(),
             )
         })
         .collect()
@@ -6026,3 +6026,69 @@ fn a_calculation_body_with_no_terminator_is_present_and_empty() {
         parse.errors()
     );
 }
+
+/// `case-body/unclosed.sysml`: an analysis definition at the root whose body holds a
+/// subject and a result expression and has no `}`. The header states what it pins and
+/// where the outcome comes from.
+#[test]
+fn an_unclosed_case_body_has_no_closing_brace_and_keeps_its_contents() {
+    let source = include_str!("malformed/case-body/unclosed.sysml");
+    let parse = trees::parsed(source, Language::SysMl);
+    let root = parse.syntax();
+
+    // 1, 2a and 3. one definition, `R`, whose body has its `{`, no `}`, one subject item
+    // and the result expression `v.m`.
+    let token = |token: Option<SyntaxToken>| token.map(|token| token.text().to_owned());
+    let read: Vec<ReadCaseBody> = root
+        .descendants()
+        .filter_map(sv2_ast::AnalysisCaseDefinition::cast)
+        .map(|definition| {
+            let body = definition.body();
+            (
+                definition
+                    .declaration()
+                    .map(|declaration| declaration.syntax().text().to_string()),
+                [
+                    body.as_ref().and_then(|body| token(body.semicolon_token())),
+                    body.as_ref().and_then(|body| token(body.l_brace_token())),
+                    body.as_ref().and_then(|body| token(body.r_brace_token())),
+                ],
+                body.as_ref()
+                    .map(|body| body.items().map(|item| item.kind()).collect())
+                    .unwrap_or_default(),
+                body.and_then(|body| body.result_expression_member())
+                    .map(|result| result.text().to_string()),
+            )
+        })
+        .collect();
+    assert_eq!(
+        read,
+        [(
+            Some("R".to_owned()),
+            [None, Some("{".to_owned()), None],
+            vec![SyntaxKind::SubjectMember],
+            Some("v.m".to_owned()),
+        )],
+        "the body is unclosed and still holds its subject and its result expression"
+    );
+
+    // 2b. reported, once, at the end of the file, where the `}` should be.
+    assert_eq!(
+        error_ranges(&parse)
+            .iter()
+            .map(|range| usize::from(range.start()))
+            .collect::<Vec<_>>(),
+        [source.len()],
+        "one diagnostic, at the end of the file: {:?}",
+        parse.errors()
+    );
+}
+
+/// A case definition read: its declaration, its body's `;`, `{` and `}`, its items' kinds
+/// and its result expression.
+type ReadCaseBody = (
+    Option<String>,
+    [Option<String>; 3],
+    Vec<SyntaxKind>,
+    Option<String>,
+);
