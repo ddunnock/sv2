@@ -5994,3 +5994,78 @@ fn a_comment_about_two_elements_answers_both_in_order() {
         "both annotations, `A` first"
     );
 }
+
+/// Every documentation comment under `root`, in preorder: `doc`, the identification,
+/// `locale`, the locale and the body, as text.
+fn documentation_comments(root: &SyntaxNode) -> Vec<[Option<String>; 5]> {
+    let token = |token: Option<SyntaxToken>| token.map(|t| t.text().to_owned());
+    root.descendants()
+        .filter_map(sv2_ast::Documentation::cast)
+        .map(|documentation| {
+            [
+                token(documentation.doc_keyword()),
+                documentation
+                    .identification()
+                    .map(|identification| identification.syntax().text().to_string()),
+                token(documentation.locale_keyword()),
+                token(documentation.locale()),
+                token(documentation.body()),
+            ]
+        })
+        .collect()
+}
+
+/// One expected row of [`documentation_comments`].
+fn documentation_row(name: &str, locale: Option<&str>, body: &str) -> [Option<String>; 5] {
+    [
+        Some("doc".to_owned()),
+        Some(name.to_owned()),
+        locale.map(|_| "locale".to_owned()),
+        locale.map(str::to_owned),
+        Some(body.to_owned()),
+    ]
+}
+
+/// `Comments.kerml` writes two documentation comments, one with a locale and one with a
+/// short name:
+///
+/// ```text
+///   line 36:  doc locale "en_US"/* Documentation on Class C */
+///   line 43:  doc <a> /* Documentation comment on A*/
+/// ```
+///
+/// `Documentation = 'doc' Identification ( 'locale' STRING_VALUE )? REGULAR_COMMENT`
+/// (`SysML` 8.2.2.4.2, `KerML` 8.2.3.3.2), and `Identification = ( '<' NAME '>' )? NAME?`
+/// (8.2.2.2): the first names nothing, so its identification is empty, and the second's is
+/// the short name `<a>`. No space is needed between the locale and the body.
+#[test]
+fn the_documentation_of_comments_kerml_answers_locale_and_short_name() {
+    let root = tree_of("vendor/corpus/kerml/src/examples/Simple Tests/Comments.kerml");
+    assert_eq!(
+        documentation_comments(&root),
+        [
+            documentation_row("", Some("\"en_US\""), "/* Documentation on Class C */"),
+            documentation_row("<a>", None, "/* Documentation comment on A*/"),
+        ],
+        "two documentation comments"
+    );
+}
+
+/// `CommentTest.sysml` writes the same two forms in `SysML`, where the tree is the same:
+///
+/// ```text
+///   line 32:  doc locale "en_US" /* Documentation about Package */
+///   line 38:  doc /* Documentation in Part Def */
+/// ```
+#[test]
+fn the_documentation_of_comment_test_sysml_has_the_kerml_shape() {
+    let root = tree_of("vendor/corpus/sysml/src/examples/Simple Tests/CommentTest.sysml");
+    assert_eq!(
+        documentation_comments(&root),
+        [
+            documentation_row("", Some("\"en_US\""), "/* Documentation about Package */"),
+            documentation_row("", None, "/* Documentation in Part Def */"),
+        ],
+        "two documentation comments, one with a locale"
+    );
+}

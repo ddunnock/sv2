@@ -9,12 +9,13 @@ use sv2_ast::{
     AliasMember, AstNode, AttributeDefinition, BinaryOperatorExpression, BindingConnector,
     ClassificationExpression, Comment, ConditionalBinaryOperatorExpression, ConditionalExpression,
     ConjugatedPortDefinition, ConjugatedPortDefinitionMember, Connector, Definition,
-    DefinitionPrefix, Dependency, ElementFilterMember, EnumerationDefinition, ExtendedDefinition,
-    ExtentExpression, Feature, FilterPackage, Identification, Import, LibraryPackage, MemberPrefix,
-    MembershipImport, MetaclassificationExpression, MetadataDefinition, NamespaceFeatureMember,
-    NamespaceImport, NonFeatureMember, OccurrenceDefinitionPrefix, OwnedAnnotation, Package,
-    PackageBody, PackageDeclaration, PackageMember, PortDefinition, QualifiedName,
-    RelationshipBody, RootNamespace, Step, Succession, UnaryOperatorExpression, UseCaseDefinition,
+    DefinitionPrefix, Dependency, Documentation, ElementFilterMember, EnumerationDefinition,
+    ExtendedDefinition, ExtentExpression, Feature, FilterPackage, Identification, Import,
+    LibraryPackage, MemberPrefix, MembershipImport, MetaclassificationExpression,
+    MetadataDefinition, NamespaceFeatureMember, NamespaceImport, NonFeatureMember,
+    OccurrenceDefinitionPrefix, OwnedAnnotation, Package, PackageBody, PackageDeclaration,
+    PackageMember, PortDefinition, QualifiedName, RelationshipBody, RootNamespace, Step,
+    Succession, UnaryOperatorExpression, UseCaseDefinition,
 };
 use sv2_syntax::{Language, SyntaxKind, SyntaxNode, SyntaxToken};
 
@@ -5327,6 +5328,50 @@ fn a_comment_without_its_body_reports_none_and_leaves_the_next_whole() {
             .collect::<Vec<_>>(),
         [second],
         "one diagnostic, at the `comment` where the body was expected: {:?}",
+        parse.errors()
+    );
+}
+
+/// `documentation/body-missing.sysml`: `doc d` with no body, then `doc e /* e */`. The
+/// header states what it pins and where the outcome comes from.
+#[test]
+fn a_documentation_comment_without_its_body_reports_none_and_leaves_the_next_whole() {
+    let source = include_str!("malformed/documentation/body-missing.sysml");
+    let parse = trees::parsed(source, Language::SysMl);
+    let root = parse.syntax();
+
+    // 1, 2a and 3. two documentation comments: the first keeps its name and has no body,
+    // the second is whole.
+    let read: Vec<[Option<String>; 2]> = root
+        .descendants()
+        .filter_map(Documentation::cast)
+        .map(|documentation| {
+            [
+                documentation
+                    .identification()
+                    .map(|identification| identification.syntax().text().to_string()),
+                documentation.body().map(|body| body.text().to_owned()),
+            ]
+        })
+        .collect();
+    assert_eq!(
+        read,
+        [
+            [Some("d".to_owned()), None],
+            [Some("e".to_owned()), Some("/* e */".to_owned())],
+        ],
+        "the first has no body; the second is whole"
+    );
+
+    // 2b. reported, once, at the second `doc`.
+    let second = source.find("\tdoc e").map(|at| at + 1).unwrap_or_default();
+    assert_eq!(
+        error_ranges(&parse)
+            .iter()
+            .map(|range| usize::from(range.start()))
+            .collect::<Vec<_>>(),
+        [second],
+        "one diagnostic, at the `doc` where the body was expected: {:?}",
         parse.errors()
     );
 }
