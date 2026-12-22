@@ -5841,3 +5841,55 @@ fn a_succession_with_no_target_has_an_empty_target_end() {
         parse.errors()
     );
 }
+
+/// `binding-connector-as-usage/equals-missing.sysml`: `bind a ;`, then `bind c = d;`.
+/// The header states what it pins and where the outcome comes from.
+#[test]
+fn a_binding_with_no_equals_has_no_equals_and_an_empty_second_end() {
+    let source = include_str!("malformed/binding-connector-as-usage/equals-missing.sysml");
+    let parse = trees::parsed(source, Language::SysMl);
+    let root = parse.syntax();
+
+    // 1, 2a and 3. two bindings, each read as its keyword, its first end, its `=`, its
+    // second end and its body.
+    let text = |node: Option<SyntaxNode>| node.map(|node| node.text().to_string());
+    let token = |token: Option<SyntaxToken>| token.map(|token| token.text().to_owned());
+    let read: Vec<[Option<String>; 5]> = root
+        .descendants()
+        .filter_map(sv2_ast::BindingConnectorAsUsage::cast)
+        .map(|binding| {
+            [
+                token(binding.bind_keyword()),
+                text(binding.source_end()),
+                token(binding.eq_token()),
+                text(binding.target_end()),
+                text(binding.body()),
+            ]
+        })
+        .collect();
+    let some = |cell: &str| Some(cell.to_owned());
+    assert_eq!(
+        read,
+        [
+            [some("bind"), some("a"), None, some(""), some(";")],
+            [some("bind"), some("c"), some("="), some("d"), some(";")],
+        ],
+        "the first binding has no `=` and an empty second end; the second is whole"
+    );
+
+    // 2b. reported, once, at the `;` where the `=` should be.
+    // Anchored on the code line: the header quotes `bind a ;` too.
+    let semicolon = source
+        .find("\tbind a ;")
+        .map(|at| at + "\tbind a ".len())
+        .unwrap_or_default();
+    assert_eq!(
+        error_ranges(&parse)
+            .iter()
+            .map(|range| usize::from(range.start()))
+            .collect::<Vec<_>>(),
+        [semicolon],
+        "one diagnostic, at the `;` where the `=` should be: {:?}",
+        parse.errors()
+    );
+}
