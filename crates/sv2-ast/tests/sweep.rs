@@ -18,7 +18,7 @@ use sv2_ast::{
     MetadataDefinition, NamespaceFeatureMember, NamespaceImport, NonFeatureMember,
     OccurrenceDefinitionPrefix, OwnedAnnotation, Package, PackageBody, PackageDeclaration,
     PackageMember, QualifiedName, RelationshipBody, RootNamespace, Step, Succession,
-    UnaryOperatorExpression, UseCaseDefinition, VisibilityIndicator,
+    TextualRepresentation, UnaryOperatorExpression, UseCaseDefinition, VisibilityIndicator,
 };
 use sv2_syntax::{SyntaxElement, SyntaxKind, SyntaxNode, SyntaxToken};
 
@@ -5487,6 +5487,118 @@ fn assert_documentation_accessor(node: &SyntaxNode) {
     );
 }
 
+/// A textual representation's slots in order: `rep`, the identification, `language`,
+/// the language name and the body.
+type TextualRepresentationSlots = (
+    Option<SyntaxToken>,
+    Option<SyntaxNode>,
+    Option<SyntaxToken>,
+    Option<SyntaxToken>,
+    Option<SyntaxToken>,
+);
+
+/// A textual representation's slots, re-derived by position, asserting the shape (`SysML`
+/// 8.2.2.4.3). The body is a `RegularComment`, kept while the rest of the trivia is
+/// skipped, as in `comment_slots`.
+fn textual_representation_slots(node: &SyntaxNode) -> TextualRepresentationSlots {
+    let mut rest = node
+        .children_with_tokens()
+        .filter(|element| {
+            element.kind() == SyntaxKind::RegularComment || !sv2_syntax::is_trivia(element.kind())
+        })
+        .peekable();
+    let mut take = |kind: SyntaxKind| rest.next_if(|element| element.kind() == kind);
+    let rep = take(SyntaxKind::KwRep).and_then(SyntaxElement::into_token);
+    // The identification is written only inside the `( 'rep' Identification )?` header.
+    let identification = rep
+        .as_ref()
+        .and_then(|_| take(SyntaxKind::Identification))
+        .and_then(SyntaxElement::into_node);
+    let language_keyword = take(SyntaxKind::KwLanguage).and_then(SyntaxElement::into_token);
+    let language = take(SyntaxKind::StringValue).and_then(SyntaxElement::into_token);
+    let body = take(SyntaxKind::RegularComment).and_then(SyntaxElement::into_token);
+    let left: Vec<SyntaxKind> = rest.map(|element| element.kind()).collect();
+    assert!(
+        rep.is_some() == identification.is_some() && left.is_empty(),
+        "a textual representation is `rep` and an identification together or neither, then \
+         `language`, a name and a body, at {:?}; left over: {left:?}",
+        node.text_range()
+    );
+    // The identification holds none of the slots' tokens: it is an optional `<` NAME `>`
+    // and an optional NAME (8.2.2.2), and a NAME is a `BasicName` or an `UnrestrictedName`,
+    // never a keyword, a string or a comment (`KerML` 8.2.2.3). This makes the tokens read
+    // from descendants equivalent. Only the identification is scanned.
+    assert!(
+        !identification.iter().any(|identification| {
+            identification.descendants_with_tokens().any(|element| {
+                matches!(
+                    element.kind(),
+                    SyntaxKind::KwRep
+                        | SyntaxKind::KwLanguage
+                        | SyntaxKind::StringValue
+                        | SyntaxKind::RegularComment
+                )
+            })
+        }),
+        "a textual representation's identification holds one of its slots, at {:?}",
+        node.text_range()
+    );
+    (rep, identification, language_keyword, language, body)
+}
+
+/// What `TextualRepresentation` must satisfy at every node, whatever the tree (`SysML`
+/// 8.2.2.4.3, `KerML` 8.2.3.3.3). The identification is typed; the keywords, the language
+/// name and the body are tokens.
+fn assert_textual_representation_accessor(node: &SyntaxNode) {
+    let is_representation = node.kind() == SyntaxKind::TextualRepresentation;
+    let cast = TextualRepresentation::cast(node.clone());
+    assert_eq!(
+        cast.is_some(),
+        is_representation,
+        "TextualRepresentation::cast disagreed with node.kind() at {:?} {:?}",
+        node.kind(),
+        node.text_range()
+    );
+    let Some(representation) = cast else {
+        return;
+    };
+
+    // (a) round trip.
+    assert_eq!(
+        representation.syntax(),
+        node,
+        "TextualRepresentation::syntax did not return the node it was cast from, at {:?}",
+        node.text_range()
+    );
+
+    // (b) the shape, and (c) the differential: each accessor returns exactly the slot
+    // re-derived by position.
+    let read = || {
+        (
+            representation.rep_keyword(),
+            representation
+                .identification()
+                .map(|identification| identification.syntax().clone()),
+            representation.language_keyword(),
+            representation.language(),
+            representation.body(),
+        )
+    };
+    assert_eq!(
+        read(),
+        textual_representation_slots(node),
+        "a TextualRepresentation accessor disagrees with the slot written, at {:?}",
+        node.text_range()
+    );
+
+    // (d) idempotent.
+    assert_eq!(
+        read(),
+        read(),
+        "a TextualRepresentation accessor disagreed with itself between two calls"
+    );
+}
+
 /// Every per-kind assertion for the namespace layer: the root, members, imports, names and annotations, at one node.
 fn assert_namespace_layer_accessors(node: &SyntaxNode) {
     assert_root_namespace_accessor(node);
@@ -5512,6 +5624,7 @@ fn assert_namespace_layer_accessors(node: &SyntaxNode) {
     assert_owned_annotation_accessor(node);
     assert_comment_accessor(node);
     assert_documentation_accessor(node);
+    assert_textual_representation_accessor(node);
 }
 
 /// Every per-kind assertion for the definitions, their prefixes, and the nodes they own, at one node.
