@@ -629,12 +629,12 @@ fn read_analysis_case(node: &SyntaxNode) -> Option<Read> {
         tail: vec![
             view.declaration()
                 .map(|declaration| declaration.syntax().clone()),
-            view.body(),
+            view.body().map(|body| body.syntax().clone()),
         ],
         declaration: view
             .declaration()
             .map(|declaration| declaration.syntax().clone()),
-        body: view.body(),
+        body: view.body().map(|body| body.syntax().clone()),
     })
 }
 
@@ -647,12 +647,12 @@ fn read_verification_case(node: &SyntaxNode) -> Option<Read> {
         tail: vec![
             view.declaration()
                 .map(|declaration| declaration.syntax().clone()),
-            view.body(),
+            view.body().map(|body| body.syntax().clone()),
         ],
         declaration: view
             .declaration()
             .map(|declaration| declaration.syntax().clone()),
-        body: view.body(),
+        body: view.body().map(|body| body.syntax().clone()),
     })
 }
 
